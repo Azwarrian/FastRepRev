@@ -1,0 +1,210 @@
+# FastRep — Pelaporan Fasilitas Rusak
+
+Project RPL 8D. Aplikasi untuk melaporkan fasilitas kampus yang rusak, memantau penanganannya oleh admin sarpras, dan mengonfirmasi hasil perbaikan.
+
+**Stack (v2):** HTML + CSS + JavaScript murni (frontend) · Node.js serverless (backend, `api/`) · Supabase PostgreSQL + Supabase Storage · deploy di Vercel.
+
+> Versi 1 (Django + SQLite) sudah dihapus. Data lamanya (akun `admin`, akun `Azury`, laporan `FR-0001` beserta fotonya) ikut dipindahkan. Caranya ada di bagian [Migrasi data lama](#migrasi-data-lama).
+
+---
+
+## Struktur folder
+
+```
+public/                 Frontend statis (disajikan Vercel apa adanya)
+  index.html            Kerangka SPA (router berbasis hash)
+  css/app.css           Sistem desain: 1 warna utama, 1 aksen, IBM Plex
+  js/app.js             Sesi, router, navigasi (sidebar di desktop, tab bawah di mobile)
+  js/api.js             Klien REST + unggah langsung ke Supabase Storage
+  js/ui.js              Template aman (escape otomatis), format, badge, ikon, toast, dialog
+  js/components.js      Baris laporan, grup voting, banner renovasi
+  js/media-picker.js    Pemilih foto/video: validasi, pratinjau, progres unggah
+  js/views/*.js         Halaman: auth, home, report-form, my-reports, detail, account,
+                        admin-queue, admin-stats, admin-renovations, admin-locations
+api/index.js            Satu fungsi serverless yang menangani seluruh /api/*
+lib/                    Kode backend (tidak menjadi endpoint publik)
+  supabase.js           Klien service-role + pemetaan error Postgres
+  auth.js, password.js  Token HMAC (JWT HS256), scrypt, dan hash lama Django/SHA-256
+  media.js              Signed upload URL, verifikasi file (pemilik, MIME, ukuran)
+  validate.js, http.js  Validasi input & utilitas HTTP
+  routes/*.js           auth, meta, reports, interactions, admin
+supabase/
+  schema.sql            Tabel, view, fungsi transaksi, fungsi statistik, RLS
+  storage.sql           Bucket `fastrep-media` + batas tipe & ukuran
+  seed.sql              Master lokasi, akun, data lama, data contoh 2025–2026
+  reset.sql             Hapus semua objek FastRep (untuk instal ulang dari nol)
+  legacy/FR-0001.jpg    Foto laporan lama, diunggah oleh skrip impor
+scripts/
+  dev-server.mjs        Server lokal (public/ + /api) — `npm run dev`
+  generate-seed.mjs     Pembuat seed.sql
+  import-legacy-media.mjs  Unggah foto FR-0001 ke Storage
+  check-syntax.mjs      `npm run check`
+vercel.json             Rewrite /api/* -> api/index.js, outputDirectory public
+.env.example            Contoh environment variables
+```
+
+---
+
+## Skema database (ringkas)
+
+| Tabel | Isi |
+|---|---|
+| `app_users` | Akun (`user` / `admin`). Password memakai scrypt; hash lama Django tetap bisa dipakai login lalu otomatis diperbarui. |
+| `categories` | Kategori barang (Listrik, AC, Furnitur, Elektronik, Sanitasi, Bangunan, Lift & mekanikal, Lainnya). |
+| `buildings` → `floors` → `rooms` → `assets` | Lokasi bertingkat: Gedung/Area → Lantai → Ruangan/Titik → Barang/Fasilitas. |
+| `reports` | Laporan: nomor tiket `FR-0001`, pelapor, `is_anonymous`, lokasi, barang (dari master atau diketik manual), urgensi, status, `reopen_count`. Trigger menjaga gedung/lantai tetap konsisten dengan ruangan. |
+| `report_media` | URL foto/video di Supabase Storage. `purpose`: `laporan` (bukti awal), `perbaikan` (bukti selesai dari admin), `laporan_ulang`. |
+| `handlings` | Penanganan admin: `BELI_BARU` / `SERVIS`, durasi servis (`1-2_hari`, `3-7_hari`, `1-2_minggu`, `2-4_minggu`, `custom` + jumlah hari), tanggal mulai, estimasi selesai, **estimasi biaya & vendor (opsional)**. Hanya boleh ada satu penanganan aktif per laporan. |
+| `followups` | Tindakan pelapor: `konfirmasi` atau `laporkan_ulang` (dengan catatan + bukti). |
+| `status_history` | Riwayat status beserta pelakunya. |
+| `comments` | Komentar antar-pengguna. |
+| `votes` | Primary key `(report_id, user_id)`: satu suara per pengguna per laporan, dengan opsi `segera`, `cukup`, atau `baru`. |
+| `renovations` | Info/pengumuman renovasi untuk banner Beranda (tingkat `info`/`penting`, periode, aktif/nonaktif). |
+| `v_reports` (view) | Ringkasan laporan beserta lokasi, jumlah vote per opsi, jumlah komentar, thumbnail, dan penanganan terakhir. |
+
+**Alur status:** `menunggu` → `diproses` (admin menyimpan penanganan) → `perlu_konfirmasi` (admin menandai selesai dan wajib mengunggah bukti) → `selesai` (pelapor mengonfirmasi). Dari `perlu_konfirmasi` atau `selesai`, laporan bisa masuk ke `dibuka_ulang` (laporan kembali), lalu admin membuat penanganan baru.
+
+Perubahan yang menyentuh beberapa tabel sekaligus dijalankan atomik lewat fungsi Postgres: `fr_create_report`, `fr_save_handling`, `fr_complete_report`, `fr_followup`. Statistik dihitung oleh `fr_stats(tahun)`.
+
+**Keamanan:** RLS aktif di semua tabel tanpa policy, jadi kunci anon/authenticated tidak bisa membaca atau menulis apa pun. Semua akses lewat backend dengan `SUPABASE_SERVICE_ROLE_KEY`. Fungsi dan view juga dicabut dari `anon`/`authenticated`.
+
+---
+
+## Endpoint API
+
+Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh header `Authorization: Bearer <token>`.
+
+| Method | Endpoint | Keterangan | Akses |
+|---|---|---|---|
+| GET | `/api/health` | Cek status | Publik |
+| POST | `/api/auth/register` | `{username, full_name, password}` → `{token, user}` | Publik |
+| POST | `/api/auth/login` | `{username, password}` → `{token, user}` | Publik |
+| GET | `/api/auth/me` | Profil sesi | Login |
+| GET | `/api/meta` | Kategori, pohon lokasi, opsi voting, durasi servis, aturan media | Login |
+| GET | `/api/renovations` | Banner renovasi yang aktif (untuk Beranda) | Login |
+| POST | `/api/uploads` | `{purpose, files:[{name,type,size}]}` → signed upload URL per file | Login (`perbaikan`: admin) |
+| GET | `/api/reports?scope=feed\|mine\|queue&status=&q=&building_id=&category_id=&urgency=&sort=&page=` | Daftar laporan | Login (`queue`: admin) |
+| POST | `/api/reports` | Buat laporan (`room_id`, `asset_id` atau `item_name`+`category_id`, `damaged_on`, `urgency`, `description`, `is_anonymous`, `media:[{path}]`) | Login |
+| GET | `/api/reports/:code` | Detail lengkap + izin tindakan (`can`) | Login |
+| DELETE | `/api/reports/:code` | Hapus (pelapor saat `menunggu`, atau admin) | Pelapor/Admin |
+| POST | `/api/reports/:code/comments` | `{body}` | Login |
+| DELETE | `/api/comments/:id` | Hapus komentar | Penulis/Admin |
+| PUT | `/api/reports/:code/vote` | `{option: 'segera'\|'cukup'\|'baru'\|null}` (`null` = batal) | Login, bukan pelapor |
+| POST | `/api/reports/:code/followup` | `{action:'konfirmasi'\|'laporkan_ulang', note, media}` | Pelapor (konfirmasi); pelapor/pengguna (laporan ulang) |
+| PUT | `/api/reports/:code/handling` | `{method, service_duration, service_days, started_on, estimated_done_on, estimated_cost, vendor, note}` | Admin |
+| POST | `/api/reports/:code/complete` | `{note, media:[{path}]}`, minimal 1 bukti | Admin |
+| GET | `/api/admin/stats?year=2026` | Statistik per tahun | Admin |
+| GET/POST | `/api/admin/renovations` | Daftar / buat info renovasi | Admin |
+| PATCH/DELETE | `/api/admin/renovations/:id` | Ubah (termasuk aktif/nonaktif) / hapus | Admin |
+| POST | `/api/admin/locations` | Tambah gedung/lantai/ruangan/barang | Admin |
+
+**Aturan voting:** satu suara per pengguna per laporan. Memilih opsi lain berarti mengganti suara, dan memilih opsi yang sama lagi berarti membatalkan. Pelapor tidak bisa memilih di laporannya sendiri, dan voting ditutup setelah laporan `selesai`.
+
+**Unggah file:** browser meminta signed URL, lalu mengunggah langsung ke Supabase Storage. Cara ini melewati batas body 4,5 MB di Vercel sehingga video sampai 50 MB tetap bisa diunggah. Validasi berlapis:
+1. di browser: tipe, ukuran, jumlah file, plus foto besar dikompres;
+2. saat API membuat slot unggahan;
+3. di bucket: `allowed_mime_types` dan `file_size_limit`;
+4. saat disimpan: API memeriksa objek benar-benar ada, path-nya milik pengguna tersebut, dan MIME/ukuran sesuai.
+
+Batasnya: foto JPG/PNG/WebP maks. 8 MB, video MP4/WebM/MOV maks. 50 MB, maks. 4 file dan 2 video per unggahan.
+
+---
+
+## Menyiapkan Supabase
+
+1. Buat project di [supabase.com](https://supabase.com).
+2. Buka **SQL Editor**, lalu jalankan isi file berikut **berurutan**:
+   1. `supabase/schema.sql`
+   2. `supabase/storage.sql` (membuat bucket publik `fastrep-media` beserta batas tipe dan ukurannya)
+   3. `supabase/seed.sql` (master lokasi, akun, data lama, data contoh 2025–2026)
+3. Ambil kredensial di **Project Settings → API**: `Project URL` dan `service_role` key (rahasia).
+4. (Opsional) Unggah foto laporan lama FR-0001 ke Storage: `npm run import:legacy-media`.
+
+Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
+
+### Environment variables
+
+| Nama | Wajib | Keterangan |
+|---|---|---|
+| `SUPABASE_URL` | Ya | `https://<ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Ya | Kunci service role. **Hanya di server**, jangan pernah masuk `public/`. |
+| `APP_JWT_SECRET` | Ya | String acak minimal 32 karakter untuk menandatangani token login. Buat dengan `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `SUPABASE_BUCKET` | Tidak | Default `fastrep-media` |
+
+---
+
+## Menjalankan di lokal
+
+Butuh Node.js 20 atau lebih baru.
+
+```bash
+npm install
+cp .env.example .env      # isi SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, APP_JWT_SECRET
+npm run dev               # http://localhost:3000
+npm run check             # cek sintaks semua file JS
+```
+
+`npm run dev` menyajikan `public/` dan meneruskan `/api/*` ke `api/index.js`, sama seperti di Vercel. Bisa juga memakai `vercel dev`.
+
+## Deploy ke Vercel
+
+1. Import repository ini di Vercel (Framework Preset: **Other**; tanpa build command).
+2. Isi environment variables di atas pada **Project Settings → Environment Variables**.
+3. Deploy. `vercel.json` sudah mengatur `outputDirectory: public` dan rewrite `/api/*` ke satu fungsi `api/index.js`, sehingga aman untuk batas jumlah fungsi di paket Hobby.
+
+---
+
+## Akun contoh (dari seed.sql)
+
+| Username | Password | Peran |
+|---|---|---|
+| `admin` | `admin123` | Admin (akun lama) |
+| `sarpras` | `fastrep123` | Admin |
+| `budi`, `sari`, `rina`, `dimas`, `fajar` | `fastrep123` | Pengguna |
+| `Azury` | password lama tetap berlaku | Pengguna (akun lama) |
+
+Ganti password akun admin sebelum dipakai sungguhan.
+
+## Migrasi data lama
+
+Database lama (`fastrep/db.sqlite3`) berisi 2 akun dan 1 laporan. Semuanya sudah dimasukkan ke `seed.sql`:
+
+- Akun `admin` dan `Azury` memakai **hash PBKDF2 Django aslinya**, jadi password lama tetap bisa dipakai. Saat login pertama, hash otomatis diperbarui ke scrypt.
+- Laporan `FR-0001` ("TV", lokasi teks `5003`, urgensi tinggi) ditempatkan di gedung nonaktif **"Lokasi Lama (belum dipetakan)" → 5003**, karena lokasi lama hanya berupa teks bebas. Nomor tiketnya tetap.
+- Fotonya ada di `supabase/legacy/FR-0001.jpg`. Jalankan `npm run import:legacy-media` untuk mengunggahnya ke Storage dan menautkannya (aman dijalankan berulang).
+
+---
+
+## Daftar uji manual (17 poin revisi)
+
+Masuk sebagai `budi` (pengguna) dan `sarpras`/`admin` (admin) di dua browser berbeda.
+
+| # | Revisi | Cara menguji |
+|---|---|---|
+| 1 | Desain khusus pelaporan fasilitas | Halaman masuk, Beranda, dan Admin memakai gaya konsol operasional: sidebar, daftar padat, tabel. Tidak ada template generik. |
+| 2 | Konsistensi visual & tipografi | Hanya hijau-teal (utama) dan oranye (status/peringatan); panel netral ber-border tanpa bayangan berat; hierarki IBM Plex Sans/Mono. |
+| 3 | Komponen padat | Baris laporan memuat kode, urgensi, barang, lokasi berjenjang, tanggal, kategori, pelapor, durasi servis, voting, komentar, dan badge status. Tabel antrian dan statistik rapat dan mudah dipindai. |
+| 4 | Menu terpisah | Navigasi berisi **Beranda**, **Lapor Fasilitas**, **Laporan Saya**, dan grup **Admin** (Antrian, Statistik, Info Renovasi, Master Lokasi). Di mobile tersedia sebagai tab bawah. |
+| 5 | Lokasi bertingkat | Lapor Fasilitas: pilih Gedung → Lantai → Ruangan → Barang; pratinjau jalur tampil. Pilih "Barang lain" untuk mengetik manual dan memilih kategori. |
+| 6 | Anonim vs nama | Kirim laporan sebagai **Anonim**. Login sebagai pengguna lain: Beranda dan detail menampilkan "Anonim", komentar pelapor tampil sebagai "Pelapor (anonim)". Admin tetap melihat nama asli dalam kurung. |
+| 7 | Upload gambar & video | Unggah foto dan video: pratinjau tampil. File .exe, video > 50 MB, atau lebih dari 4 file ditolak di klien maupun server. File tersimpan di bucket, URL-nya di `report_media`. |
+| 8 | Beranda publik & komentar | Login sebagai pengguna lain, buka laporan dari Beranda, kirim komentar, lalu hapus komentar sendiri. |
+| 9 | Voting 3 opsi | Di Beranda, klik "Mohon segera diperbaiki" (jumlah bertambah dan tombol aktif), klik opsi lain (suara pindah), klik lagi (batal). Laporan sendiri dan laporan `selesai` tidak bisa divoting. |
+| 10 | Info renovasi di Beranda | Admin → Info Renovasi (juga ditautkan dari Statistik): buat "Renovasi Lift Gedung A" dengan tingkat Penting, lalu buka Beranda dan banner tampil. Matikan saklar "Tampil" dan banner hilang. |
+| 11 | Beli baru vs servis | Admin membuka detail laporan `menunggu`, memilih **Diservis** atau **Beli baru**, lalu menyimpan. Status menjadi Diproses dan panel Penanganan menampilkan jenisnya. |
+| 12 | Durasi servis | Pilih durasi preset (1–2 hari … 2–4 minggu) atau "Hari…" (jumlah hari). Estimasi selesai terisi otomatis. Durasi tampil di baris Beranda dan detail lengkap dengan progres "hari ke-x". |
+| 13 | Bukti perbaikan | Admin → "Tandai selesai": tanpa file langsung ditolak. Setelah unggah foto/video, status menjadi Perlu konfirmasi dan galeri "Bukti perbaikan" tampil. |
+| 14 | Konfirmasi / laporkan kembali | Pelapor mendapat lencana di Laporan Saya dan callout di detail. **Konfirmasi selesai** mengubah status ke Selesai. **Laporkan kembali** (wajib catatan, bukti opsional) mengubah status ke Dilaporkan ulang dan laporan kembali masuk antrian admin. |
+| 15 | Statistik per tahun (2026) | Admin → Statistik: default tahun **2026**. Tersedia KPI (dengan perbandingan ke 2025), grafik per bulan (tooltip dan tampilan tabel), per gedung, dan rekap seluruh barang rusak. Ganti tahun ke 2025 untuk membandingkan. |
+| 16 | Barang paling sering rusak | Panel "Paling sering rusak" menampilkan peringkat 10 besar. Di data contoh, Proyektor Epson EB-X51 di A101 berada di posisi teratas. |
+| 17 | Servis vs beli baru + biaya/vendor | Tabel per kategori (proporsi servis/beli dan estimasi biaya) plus kolom biaya dan vendor per barang. Barang yang ≥3× diservis ditandai "pertimbangkan ganti baru". Rekap bisa diunduh lewat **Ekspor CSV**. Biaya dan vendor diisi di form penanganan dan hanya terlihat oleh admin. |
+
+Status tampilan yang juga perlu dicek: daftar kosong (filter tanpa hasil), loading (skeleton), dan error (matikan server lalu klik "Coba lagi").
+
+---
+
+## Catatan & batasan
+
+- Login memakai username dan password milik aplikasi sendiri (tabel `app_users`), bukan Supabase Auth, supaya akun lama berbasis username tetap berjalan. Belum ada pembatasan percobaan login (rate limit). Untuk produksi, tambahkan proteksi di level Vercel/WAF.
+- File yang sudah terunggah tetapi laporannya batal dikirim akan tertinggal di folder `laporan/<user>/…` di bucket. Hapus berkala bila perlu.
+- Tanggal "hari ini" mengikuti WIB (Asia/Jakarta).
