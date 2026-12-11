@@ -34,9 +34,7 @@ export function render(root, { onLogin }) {
                 <span class="error-text" data-error-for="password"></span></div>
               <div class="error-text" data-error-for="_form" role="alert"></div>
               <button class="btn btn-pri btn-lg btn-block" type="submit">Masuk</button>
-            </form>
-            <div class="demo">Akun contoh (dari <span class="mono">seed.sql</span>): admin <code>admin</code> / <code>admin123</code>,
-              pengguna <code>budi</code> / <code>fastrep123</code>.</div>` : html`
+            </form>` : html`
             <h2 style="margin-top:22px">Buat akun pelapor</h2>
             <form novalidate>
               <div class="field"><label for="full_name">Nama lengkap</label>
