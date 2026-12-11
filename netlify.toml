@@ -1,0 +1,17 @@
+# Konfigurasi Netlify untuk FastRep.
+# Frontend statis ada di public/, API (Netlify Function) ada di netlify/functions/api.mjs
+# dan melayani semua path /api/* (path ditentukan di dalam fungsinya lewat `config.path`).
+
+[build]
+  publish   = "public"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy        = "strict-origin-when-cross-origin"
+    X-Frame-Options        = "SAMEORIGIN"
