@@ -1,0 +1,55 @@
+import { conflict, HttpError } from '../http.js';
+import { db, must } from '../supabase.js';
+import { hashPassword, needsRehash, verifyPassword } from '../password.js';
+import { publicUser, requireUser, signToken, USER_COLUMNS } from '../auth.js';
+import { text } from '../validate.js';
+
+// Hash tiruan untuk menyamakan waktu respons saat username tidak ada
+const DUMMY_HASH = hashPassword('fastrep-dummy-password');
+
+export async function register({ body }) {
+  const username = text(body.username, 'username', { min: 3, max: 20, label: 'Username' });
+  if (!/^[A-Za-z0-9_.]{3,20}$/.test(username)) {
+    throw new HttpError(400, 'Username hanya boleh huruf, angka, titik, dan garis bawah (3–20 karakter)', { field: 'username' });
+  }
+  const fullName = text(body.full_name, 'full_name', { min: 3, max: 100, label: 'Nama lengkap' });
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < 8 || password.length > 72) {
+    throw new HttpError(400, 'Password harus 8–72 karakter', { field: 'password' });
+  }
+
+  const existing = must(await db().from('app_users').select('id').ilike('username', username.replace(/_/g, '\\_')).maybeSingle());
+  if (existing) throw conflict('Username sudah dipakai');
+
+  const { data, error } = await db().from('app_users')
+    .insert({ username, full_name: fullName, password_hash: hashPassword(password), role: 'user' })
+    .select(USER_COLUMNS).single();
+  if (error?.code === '23505') throw conflict('Username sudah dipakai');
+  const user = must({ data, error });
+  return { status: 201, body: { token: signToken(user), user: publicUser(user) } };
+}
+
+export async function login({ body }) {
+  const username = text(body.username, 'username', { min: 1, max: 40, label: 'Username' });
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!/^[A-Za-z0-9_.]{3,20}$/.test(username)) throw new HttpError(401, 'Username atau password salah');
+  const user = must(await db().from('app_users').select(USER_COLUMNS)
+    .ilike('username', username.replace(/_/g, '\\_')).maybeSingle());
+
+  const ok = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
+  if (!user || !ok) throw new HttpError(401, 'Username atau password salah');
+  if (!user.is_active) throw new HttpError(403, 'Akun dinonaktifkan. Hubungi admin.');
+
+  // Perbarui hash format lama (Django PBKDF2 / SHA-256) ke scrypt setelah login berhasil
+  if (needsRehash(user.password_hash)) {
+    const newHash = hashPassword(password);
+    const { error } = await db().from('app_users').update({ password_hash: newHash }).eq('id', user.id);
+    if (!error) user.password_hash = newHash;
+  }
+  return { token: signToken(user), user: publicUser(user) };
+}
+
+export async function me({ req }) {
+  const user = await requireUser(req);
+  return { user: publicUser(user) };
+}

@@ -1,0 +1,153 @@
+// Fitur admin: penanganan (beli baru / servis), tandai selesai + bukti, statistik,
+// info renovasi, dan master lokasi.
+import { badRequest, notFound } from '../http.js';
+import { db, must } from '../supabase.js';
+import { requireAdmin, requireUser } from '../auth.js';
+import { verifyUploads } from '../media.js';
+import { addDays, bool, int, isoDate, money, oneOf, text, todayJakarta } from '../validate.js';
+import { loadReport } from './reports.js';
+
+export const SERVICE_DURATIONS = {
+  '1-2_hari': { label: '1–2 hari', days: 2 },
+  '3-7_hari': { label: '3–7 hari', days: 7 },
+  '1-2_minggu': { label: '1–2 minggu', days: 14 },
+  '2-4_minggu': { label: '2–4 minggu', days: 28 },
+  custom: { label: 'Tentukan jumlah hari', days: null },
+};
+
+export async function saveHandling({ req, params, body }) {
+  const admin = await requireAdmin(req);
+  const report = await loadReport(params.code);
+  const method = oneOf(body.method, 'method', ['BELI_BARU', 'SERVIS'], { label: 'Jenis penanganan' });
+  const startedOn = isoDate(body.started_on || todayJakarta(), 'started_on', { label: 'Tanggal mulai' });
+
+  let duration = null; let days = null; let eta = isoDate(body.estimated_done_on, 'estimated_done_on', { optional: true, label: 'Estimasi selesai' });
+  if (method === 'SERVIS') {
+    duration = oneOf(body.service_duration, 'service_duration', Object.keys(SERVICE_DURATIONS), { label: 'Durasi servis' });
+    days = duration === 'custom'
+      ? int(body.service_days, 'service_days', { min: 1, max: 365, label: 'Jumlah hari servis' })
+      : SERVICE_DURATIONS[duration].days;
+    if (!eta) eta = addDays(startedOn, days);
+  }
+  if (eta && eta < startedOn) throw badRequest('Estimasi selesai tidak boleh sebelum tanggal mulai', { field: 'estimated_done_on' });
+
+  const handlingId = must(await db().rpc('fr_save_handling', {
+    p_report_id: report.id, p_admin_id: admin.id, p_method: method, p_service_duration: duration,
+    p_service_days: days, p_started_on: startedOn, p_estimated_done_on: eta,
+    p_estimated_cost: money(body.estimated_cost, 'estimated_cost', { label: 'Estimasi biaya' }),
+    p_vendor: text(body.vendor, 'vendor', { max: 120, optional: true, label: 'Vendor' }),
+    p_note: text(body.note, 'note', { max: 500, optional: true, label: 'Catatan' }),
+  }), 'Gagal menyimpan penanganan');
+  return { ok: true, handling_id: handlingId };
+}
+
+export async function completeReport({ req, params, body }) {
+  const admin = await requireAdmin(req);
+  const report = await loadReport(params.code);
+  if (report.status !== 'diproses') throw badRequest('Hanya laporan berstatus Diproses yang bisa ditandai selesai');
+  const media = await verifyUploads(admin, 'perbaikan', body.media);
+  if (!media.length) throw badRequest('Unggah minimal satu foto/video bukti perbaikan', { field: 'media' });
+  must(await db().rpc('fr_complete_report', {
+    p_report_id: report.id, p_admin_id: admin.id,
+    p_note: text(body.note, 'note', { max: 500, optional: true, label: 'Catatan penyelesaian' }) || '',
+    p_media: media,
+  }), 'Gagal menandai selesai');
+  return { ok: true };
+}
+
+export async function stats({ req, query }) {
+  await requireAdmin(req);
+  const year = int(query.year || 2026, 'year', { min: 2000, max: 2100, label: 'Tahun' });
+  return must(await db().rpc('fr_stats', { p_year: year }), 'Gagal memuat statistik');
+}
+
+// ---------- Info renovasi ----------
+const RENO_COLUMNS = 'id, title, body, building_id, location_note, level, starts_on, ends_on, is_active, created_at, updated_at, buildings(name, code)';
+
+function renovationInput(body, partial = false) {
+  const out = {};
+  const has = (k) => !partial || Object.prototype.hasOwnProperty.call(body, k);
+  if (has('title')) out.title = text(body.title, 'title', { min: 3, max: 120, label: 'Judul' });
+  if (has('body')) out.body = text(body.body, 'body', { max: 500, optional: true, label: 'Keterangan' }) || '';
+  if (has('building_id')) out.building_id = int(body.building_id, 'building_id', { min: 1, optional: true, label: 'Gedung' });
+  if (has('location_note')) out.location_note = text(body.location_note, 'location_note', { max: 120, optional: true, label: 'Lokasi' });
+  if (has('level')) out.level = oneOf(body.level || 'info', 'level', ['info', 'penting'], { label: 'Tingkat' });
+  if (has('starts_on')) out.starts_on = isoDate(body.starts_on || todayJakarta(), 'starts_on', { label: 'Tanggal mulai' });
+  if (has('ends_on')) out.ends_on = isoDate(body.ends_on, 'ends_on', { optional: true, label: 'Tanggal selesai' });
+  if (has('is_active')) out.is_active = bool(body.is_active);
+  if (out.starts_on && out.ends_on && out.ends_on < out.starts_on) {
+    throw badRequest('Tanggal selesai tidak boleh sebelum tanggal mulai', { field: 'ends_on' });
+  }
+  return out;
+}
+
+// Banner untuk Beranda: aktif, belum lewat, dan mulai dalam 14 hari ke depan
+export async function activeRenovations({ req }) {
+  await requireUser(req);
+  const today = todayJakarta();
+  const rows = must(await db().from('renovations').select(RENO_COLUMNS)
+    .eq('is_active', true).lte('starts_on', addDays(today, 14))
+    .or(`ends_on.is.null,ends_on.gte.${today}`)
+    .order('level', { ascending: false }).order('starts_on'));
+  return { items: rows, today };
+}
+
+export async function listRenovations({ req }) {
+  await requireAdmin(req);
+  return { items: must(await db().from('renovations').select(RENO_COLUMNS).order('is_active', { ascending: false }).order('starts_on', { ascending: false })) };
+}
+
+export async function createRenovation({ req, body }) {
+  const admin = await requireAdmin(req);
+  const row = must(await db().from('renovations').insert({ ...renovationInput(body), created_by: admin.id }).select(RENO_COLUMNS).single(), 'Gagal menyimpan info renovasi');
+  return { status: 201, body: { item: row } };
+}
+
+export async function updateRenovation({ req, params, body }) {
+  await requireAdmin(req);
+  const id = int(params.id, 'id', { min: 1 });
+  const patch = renovationInput(body, true);
+  if (!Object.keys(patch).length) throw badRequest('Tidak ada perubahan');
+  const current = must(await db().from('renovations').select('starts_on, ends_on').eq('id', id).maybeSingle());
+  if (!current) throw notFound('Info renovasi tidak ditemukan');
+  const starts = patch.starts_on ?? current.starts_on;
+  const ends = Object.prototype.hasOwnProperty.call(patch, 'ends_on') ? patch.ends_on : current.ends_on;
+  if (ends && ends < starts) throw badRequest('Tanggal selesai tidak boleh sebelum tanggal mulai', { field: 'ends_on' });
+  patch.updated_at = new Date().toISOString();
+  const row = must(await db().from('renovations').update(patch).eq('id', id).select(RENO_COLUMNS).single(), 'Gagal memperbarui info renovasi');
+  return { item: row };
+}
+
+export async function deleteRenovation({ req, params }) {
+  await requireAdmin(req);
+  const id = int(params.id, 'id', { min: 1 });
+  must(await db().from('renovations').delete().eq('id', id), 'Gagal menghapus info renovasi');
+  return { ok: true };
+}
+
+// ---------- Master lokasi ----------
+export async function addLocation({ req, body }) {
+  await requireAdmin(req);
+  const type = oneOf(body.type, 'type', ['building', 'floor', 'room', 'asset'], { label: 'Jenis data' });
+  const name = text(body.name, 'name', { min: type === 'floor' || type === 'room' ? 1 : 2, max: 80, label: 'Nama' });
+  let table; let row;
+  if (type === 'building') {
+    table = 'buildings';
+    row = { name, code: text(body.code, 'code', { min: 1, max: 12, label: 'Kode gedung' }).toUpperCase() };
+  } else if (type === 'floor') {
+    table = 'floors';
+    row = { name, building_id: int(body.parent_id, 'parent_id', { min: 1, label: 'Gedung' }), level: int(body.level ?? 0, 'level', { min: -5, max: 100, label: 'Nomor lantai' }) };
+  } else if (type === 'room') {
+    table = 'rooms';
+    row = { name, floor_id: int(body.parent_id, 'parent_id', { min: 1, label: 'Lantai' }), code: text(body.code, 'code', { max: 20, optional: true, label: 'Kode ruangan' }) };
+  } else {
+    table = 'assets';
+    row = {
+      name, room_id: int(body.parent_id, 'parent_id', { min: 1, label: 'Ruangan' }),
+      category_id: int(body.category_id, 'category_id', { min: 1, label: 'Kategori' }),
+      tag: text(body.tag, 'tag', { max: 40, optional: true, label: 'Nomor inventaris' }),
+    };
+  }
+  const created = must(await db().from(table).insert(row).select('id').single(), 'Gagal menambah data lokasi');
+  return { status: 201, body: { id: created.id, type } };
+}
