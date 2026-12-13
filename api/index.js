@@ -5,7 +5,7 @@ import * as auth from '../lib/routes/auth.js';
 import * as reports from '../lib/routes/reports.js';
 import * as inter from '../lib/routes/interactions.js';
 import * as admin from '../lib/routes/admin.js';
-import { meta } from '../lib/routes/meta.js';
+import { meta, publicSummary } from '../lib/routes/meta.js';
 
 const routes = [
   // Cek konfigurasi tanpa membocorkan nilai: true = variabel terbaca oleh server
@@ -29,6 +29,7 @@ const routes = [
   ['GET', '/auth/me', auth.me],
 
   ['GET', '/meta', meta],
+  ['GET', '/public/summary', publicSummary],
   ['GET', '/renovations', admin.activeRenovations],
   ['POST', '/uploads', inter.signUploads],
 
