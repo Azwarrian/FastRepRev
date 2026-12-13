@@ -28,42 +28,71 @@ const categories = [
 ];
 const CAT = Object.fromEntries(categories.map((c) => [c[1], c[0]]));
 
-// ---------- Lokasi bertingkat ----------
+// ---------- Lokasi bertingkat: Kampus UIN — Fakultas Sains & Teknologi ----------
+// Gedung A: 7 lantai. Lantai 1 berupa taman/area terbuka (tanpa ruang kelas);
+//   lantai 2–7 masing-masing 24 ruang bernomor N001–N024 (mis. 2001–2024).
+// Gedung B (Lab PLT): 6 lantai, masing-masing 8 ruang bernomor N01–N08 (101–108, 201–208, ...).
+// Setiap lantai di kedua gedung punya toilet laki-laki & perempuan.
+const ITEMS = {
+  kelas: [['Proyektor', 'elektronik'], ['AC Split', 'ac'], ['Kursi Kuliah', 'furnitur'], ['Papan Tulis', 'furnitur'], ['Lampu Ruangan', 'listrik'], ['Stop Kontak', 'listrik']],
+  lab: [['Komputer Lab', 'elektronik'], ['Proyektor', 'elektronik'], ['AC Split', 'ac'], ['Meja Praktikum', 'furnitur'], ['Lampu Ruangan', 'listrik'], ['Stop Kontak', 'listrik']],
+  theater: [['Proyektor Theater', 'elektronik'], ['Sound System', 'elektronik'], ['Mikrofon', 'elektronik'], ['AC Central', 'ac'], ['Kursi Theater', 'furnitur'], ['Lampu Panggung', 'listrik']],
+  toilet: [['Kloset', 'sanitasi'], ['Wastafel', 'sanitasi'], ['Kran Air', 'sanitasi'], ['Pintu Bilik', 'bangunan'], ['Lampu Toilet', 'listrik'], ['Exhaust Fan', 'listrik']],
+  musholla: [['Karpet Sajadah', 'lainnya'], ['Kran Wudhu', 'sanitasi'], ['AC Split', 'ac'], ['Lampu Musholla', 'listrik'], ['Rak Mukena & Al-Qur\'an', 'furnitur']],
+  kantor: [['Komputer', 'elektronik'], ['Printer', 'elektronik'], ['AC Split', 'ac'], ['Meja Kerja', 'furnitur'], ['Kursi Kerja', 'furnitur'], ['Lampu Ruangan', 'listrik']],
+  gym: [['Treadmill', 'mekanikal'], ['Sepeda Statis', 'mekanikal'], ['Rak Dumbbell', 'furnitur'], ['Bench Press', 'furnitur'], ['Cermin Dinding', 'bangunan'], ['AC Split', 'ac'], ['Lampu Ruangan', 'listrik']],
+  taman: [['Lampu Taman', 'listrik'], ['Bangku Taman', 'furnitur'], ['Kran Siram Taman', 'sanitasi'], ['Paving & Jalan Setapak', 'bangunan']],
+};
+const toilets = (fl) => [[`WC-L${fl}`, 'Toilet Laki-laki', ITEMS.toilet], [`WC-P${fl}`, 'Toilet Perempuan', ITEMS.toilet]];
+const numbered = (fl, count, pad, kind) => Array.from({ length: count }, (_, i) => {
+  const no = `${fl}${String(i + 1).padStart(pad, '0')}`;
+  return [no, `Ruang ${no}`, ITEMS[kind]];
+});
+
+const gedungAFloors = [];
+for (let fl = 1; fl <= 7; fl++) {
+  const rms = [];
+  if (fl === 1) {
+    rms.push(['TAMAN', 'Taman & Area Terbuka', ITEMS.taman]);
+    rms.push(['LIFT-A', 'Area Lift', [['Lift A1', 'mekanikal'], ['Lift A2', 'mekanikal']]]);
+    rms.push(['MSH-1', 'Musholla', ITEMS.musholla]);
+  } else {
+    rms.push(...numbered(fl, 24, 3, 'kelas'));
+  }
+  if (fl === 2) {
+    rms.push(['MSH-2', 'Musholla', ITEMS.musholla]);
+    rms.push(['TU', 'Tata Usaha', ITEMS.kantor]);
+    rms.push(['ADM', 'Ruang Administrasi', ITEMS.kantor]);
+    rms.push(['DEKAN', 'Ruang Kepala Dekanat', ITEMS.kantor]);
+  }
+  if (fl === 5) rms.push(['MSH-5P', 'Musholla Perempuan', ITEMS.musholla]);
+  if ([2, 4, 6].includes(fl)) {
+    rms.push([`TH-${fl}A`, `Theater ${fl}A`, ITEMS.theater]);
+    rms.push([`TH-${fl}B`, `Theater ${fl}B`, ITEMS.theater]);
+  }
+  if (fl === 7) rms.push(['GYM', 'Gym', ITEMS.gym]);
+  rms.push(...toilets(fl));
+  gedungAFloors.push([`Lantai ${fl}`, fl, rms]);
+}
+
+const gedungBFloors = [];
+for (let fl = 1; fl <= 6; fl++) {
+  const rms = numbered(fl, 8, 2, 'lab');
+  if (fl === 1) rms.push(['LIFT-B', 'Area Lift', [['Lift B1', 'mekanikal']]]);
+  rms.push(...toilets(fl));
+  gedungBFloors.push([`Lantai ${fl}`, fl, rms]);
+}
+
 const locationTree = [
-  ['A', 'Gedung A — Rektorat & Kuliah Umum', [
-    ['Lantai 1', 1, [['A101', 'Ruang Kuliah A101', [['Proyektor Epson EB-X51', 'elektronik'], ['AC Split 2 PK', 'ac'], ['Kursi Kuliah Lipat', 'furnitur'], ['Lampu TL Plafon', 'listrik']]],
-                    ['LOBI-A', 'Lobi Utama', [['Lift Penumpang A', 'mekanikal'], ['Pintu Kaca Otomatis', 'bangunan'], ['Dispenser Air', 'sanitasi']]],
-                    ['WC-A1', 'Toilet Lantai 1', [['Kloset Duduk', 'sanitasi'], ['Wastafel', 'sanitasi'], ['Exhaust Fan', 'listrik']]]]],
-    ['Lantai 2', 2, [['A201', 'Ruang Kuliah A201', [['Proyektor BenQ MX560', 'elektronik'], ['AC Split 1.5 PK', 'ac'], ['Papan Tulis Kaca', 'furnitur']]],
-                    ['A202', 'Ruang Kuliah A202', [['Smart TV 65"', 'elektronik'], ['AC Split 2 PK', 'ac'], ['Stop Kontak Meja Dosen', 'listrik']]],
-                    ['RD-A2', 'Ruang Dosen', [['Printer Laser', 'elektronik'], ['AC Split 1 PK', 'ac']]]]],
-    ['Lantai 3', 3, [['A301', 'Aula Serbaguna', [['Sound System Aula', 'elektronik'], ['AC Standing 5 PK', 'ac'], ['Lampu Panggung', 'listrik'], ['Plafon Gypsum', 'bangunan']]]]],
-  ]],
-  ['B', 'Gedung B — Laboratorium', [
-    ['Lantai 1', 1, [['B101', 'Lab Komputer Dasar', [['PC Lab (40 unit)', 'elektronik'], ['AC Split 2 PK', 'ac'], ['UPS Ruangan', 'listrik'], ['Proyektor Epson EB-X51', 'elektronik']]],
-                    ['B102', 'Lab Jaringan', [['Switch Cisco 24 Port', 'elektronik'], ['Rak Server 42U', 'furnitur']]]]],
-    ['Lantai 2', 2, [['B201', 'Lab Multimedia', [['iMac Lab', 'elektronik'], ['AC Split 2 PK', 'ac'], ['Kursi Gaming Lab', 'furnitur']]],
-                    ['B202', 'Ruang Server', [['AC Presisi Server', 'ac'], ['Panel Listrik MDP', 'listrik']]]]],
-  ]],
-  ['C', 'Gedung C — Perpustakaan', [
-    ['Lantai 1', 1, [['C-BACA', 'Ruang Baca Utama', [['Lampu Baca', 'listrik'], ['Meja Baca Panjang', 'furnitur'], ['AC Central', 'ac']]],
-                    ['C-SIRK', 'Meja Sirkulasi', [['Komputer Sirkulasi', 'elektronik'], ['Gate RFID', 'elektronik']]]]],
-    ['Lantai 2', 2, [['C201', 'Ruang Diskusi', [['Smart TV 55"', 'elektronik'], ['Kursi Diskusi', 'furnitur']]]]],
-  ]],
-  ['U', 'Area Umum & Fasilitas Luar', [
-    ['Lantai Dasar', 0, [['KANTIN', 'Kantin Pusat', [['Wastafel Cuci Tangan', 'sanitasi'], ['Kipas Angin Dinding', 'listrik'], ['Meja Kantin', 'furnitur']]],
-                        ['MASJID', 'Masjid Kampus', [['Kran Wudhu', 'sanitasi'], ['Karpet Sajadah', 'lainnya']]],
-                        ['PARKIR', 'Parkir Motor', [['Palang Parkir Otomatis', 'mekanikal'], ['Lampu Jalan', 'listrik'], ['Kanopi Parkir', 'bangunan']]]]],
-  ]],
-  // Lokasi untuk data lama (versi Django) yang masih berupa teks bebas
-  ['LAMA', 'Lokasi Lama (belum dipetakan)', [['Tidak diketahui', 0, [['5003', '5003', []]]]]],
+  ['A', 'Gedung A', gedungAFloors],
+  ['B', 'Gedung B (Lab PLT)', gedungBFloors],
 ];
 
 const buildings = [], floors = [], rooms = [], assets = [];
 let fid = 0, rid = 0, aid = 0;
 locationTree.forEach(([code, name, fls], bi) => {
   const bid = bi + 1;
-  buildings.push([bid, code, name, bi + 1, code !== 'LAMA']);
+  buildings.push([bid, code, name, bi + 1, true]);
   fls.forEach(([fname, level, rms]) => {
     fid += 1;
     floors.push([fid, bid, fname, level]);
@@ -72,11 +101,16 @@ locationTree.forEach(([code, name, fls], bi) => {
       rooms.push([rid, fid, rcode, rname]);
       items.forEach(([iname, cat]) => {
         aid += 1;
-        assets.push([aid, rid, CAT[cat], iname, `INV-${code}-${String(aid).padStart(3, '0')}`, true]);
+        assets.push([aid, rid, CAT[cat], iname, `INV-${code}-${String(aid).padStart(4, '0')}`, true]);
       });
     });
   });
 });
+const roomAt = (bcode, level, rcode) => {
+  const b = buildings.find((x) => x[1] === bcode);
+  const f = floors.find((x) => x[1] === b[0] && x[3] === level);
+  return rooms.find((r) => r[1] === f[0] && r[2] === rcode);
+};
 
 // ---------- Pengguna ----------
 const demoHash = hashPassword('fastrep123');
@@ -97,8 +131,8 @@ const voterIds = [2, 4, 5, 6, 7, 8];
 
 // ---------- Laporan ----------
 const assetsById = Object.fromEntries(assets.map((a) => [a[0], a]));
-const assetByName = (roomCode, name) => {
-  const room = rooms.find((r) => r[2] === roomCode);
+const assetByName = (bcode, level, roomCode, name) => {
+  const room = roomAt(bcode, level, roomCode);
   return assets.find((a) => a[1] === room[0] && a[3] === name);
 };
 const DESC = {
@@ -126,20 +160,21 @@ let repId = 0, hId = 0, fuId = 0, histId = 0, cmId = 0;
 
 // Laporan lama FR-0001 (dari database SQLite versi Django) — foto diunggah via scripts/import-legacy-media.mjs
 repId = 1;
-const legacyRoom = rooms.find((r) => r[2] === '5003');
-reports.push([1, 'FR-0001', 2, false, buildings.length, legacyRoom[1], legacyRoom[0], null, 'TV', 1,
+// Lokasi lama "5003" = Gedung A, Lantai 5, Ruang 5003
+const legacyRoom = roomAt('A', 5, '5003');
+reports.push([1, 'FR-0001', 2, false, 1, legacyRoom[1], legacyRoom[0], null, 'TV', 4,
   'Layarnya Bluescreen', 'tinggi', '2026-12-05', 'menunggu', 0, null, '2026-12-05 00:09:13+07', '2026-12-05 00:09:13+07']);
 history.push([++histId, 1, null, 'menunggu', 'Laporan dibuat (diimpor dari sistem lama)', 2, '2026-12-05 00:09:13+07']);
 
 // Barang "sering rusak" sengaja dibuat berulang supaya statistik bermakna
 const hotspots = [
-  [assetByName('A101', 'Proyektor Epson EB-X51'), 5, 2026],
-  [assetByName('A101', 'AC Split 2 PK'), 3, 2026],
-  [assetByName('LOBI-A', 'Lift Penumpang A'), 3, 2026],
-  [assetByName('B101', 'PC Lab (40 unit)'), 3, 2026],
-  [assetByName('WC-A1', 'Kloset Duduk'), 2, 2026],
-  [assetByName('A101', 'Proyektor Epson EB-X51'), 2, 2025],
-  [assetByName('A301', 'AC Standing 5 PK'), 2, 2025],
+  [assetByName('A', 2, '2001', 'Proyektor'), 5, 2026],
+  [assetByName('A', 4, 'TH-4A', 'AC Central'), 3, 2026],
+  [assetByName('A', 1, 'LIFT-A', 'Lift A1'), 3, 2026],
+  [assetByName('B', 1, '101', 'Komputer Lab'), 3, 2026],
+  [assetByName('A', 3, 'WC-P3', 'Kloset'), 2, 2026],
+  [assetByName('A', 2, '2001', 'Proyektor'), 2, 2025],
+  [assetByName('A', 7, 'GYM', 'Treadmill'), 2, 2025],
 ];
 const plan = [];
 hotspots.forEach(([asset, n, year]) => { for (let i = 0; i < n; i++) plan.push([asset, year]); });
@@ -187,7 +222,7 @@ dated.forEach(({ asset, d }, idx) => {
   const doHandling = (startAt, completed, from) => {
     hId += 1;
     const isReplaceable = ['furnitur', 'listrik', 'sanitasi', 'lainnya'].includes(catCode);
-    const forceServis = asset[3].startsWith('Proyektor Epson') || asset[3].startsWith('Lift');
+    const forceServis = asset[3] === 'Proyektor' || asset[3].startsWith('Lift');
     const method = forceServis ? 'SERVIS' : (isReplaceable ? (rnd() < 0.55 ? 'BELI_BARU' : 'SERVIS') : (rnd() < 0.25 ? 'BELI_BARU' : 'SERVIS'));
     const [dur, days] = method === 'SERVIS' ? pick(DURATIONS) : [null, null];
     const started = fmt(startAt);
@@ -258,11 +293,11 @@ dated.forEach(({ asset, d }, idx) => {
 
 // ---------- Info renovasi ----------
 const renovations = [
-  [1, 'Renovasi Lift Gedung A', 'Lift penumpang Gedung A tidak beroperasi selama penggantian mesin. Gunakan tangga darurat sisi timur atau lift barang dengan pendampingan petugas.',
-    1, 'Lobi Utama, Lantai 1', 'penting', '2026-12-08', '2026-12-22', true, 3],
-  [2, 'Pengecatan ulang Perpustakaan Lantai 2', 'Ruang diskusi C201 ditutup sementara. Peminjaman ruang dialihkan ke Ruang Baca Utama.',
-    3, 'Ruang Diskusi C201', 'info', '2026-12-15', '2026-12-19', true, 1],
-  [3, 'Perbaikan atap Kanopi Parkir', 'Sebagian area parkir motor ditutup.', 4, 'Parkir Motor', 'info', '2026-08-01', '2026-08-10', false, 3],
+  [1, 'Perawatan Lift A2 Gedung A', 'Lift A2 Gedung A tidak beroperasi selama penggantian mesin. Gunakan Lift A1 atau tangga darurat.',
+    1, 'Area Lift, Lantai 1', 'penting', '2026-12-08', '2026-12-22', true, 3],
+  [2, 'Pengecatan ulang Theater 4A', 'Theater 4A ditutup sementara. Kegiatan dialihkan ke Theater 4B.',
+    1, 'Theater 4A, Lantai 4', 'info', '2026-12-15', '2026-12-19', true, 1],
+  [3, 'Penataan Taman Lantai 1 Gedung A', 'Sebagian area taman ditutup untuk penanaman ulang.', 1, 'Taman & Area Terbuka, Lantai 1', 'info', '2026-08-01', '2026-08-10', false, 3],
 ];
 
 // ---------- Tulis SQL ----------
