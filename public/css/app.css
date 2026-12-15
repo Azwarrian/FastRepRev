@@ -529,6 +529,13 @@ p { margin: 0; }
 .tree details[open] > summary::before { content: '▾'; }
 .tree .lv { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .tree .asset { display: flex; gap: 8px; align-items: center; color: var(--ink-2); }
+.tree summary, .tree .asset { min-height: 30px; }
+.tree-act { margin-left: auto; display: inline-flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.tree summary:hover > .tree-act, .tree .asset:hover > .tree-act, .tree-act:focus-within { opacity: 1; }
+@media (hover: none) { .tree-act { opacity: 1; } }
+.btn-xs { height: 24px; padding: 0 7px; font-size: 12px; }
+.tree .is-off { color: var(--ink-3); }
+.tree .is-off b { color: var(--ink-3); font-weight: 500; text-decoration: line-through; text-decoration-color: var(--line); }
 
 /* =====================================================================
    Halaman masuk

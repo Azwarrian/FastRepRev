@@ -63,6 +63,7 @@ create table if not exists floors (
   building_id bigint not null references buildings(id) on delete cascade,
   name        text not null check (char_length(btrim(name)) between 1 and 40),
   level       smallint not null default 0,
+  is_active   boolean not null default true,
   unique (building_id, name)
 );
 
@@ -71,6 +72,7 @@ create table if not exists rooms (
   floor_id  bigint not null references floors(id) on delete cascade,
   code      text,
   name      text not null check (char_length(btrim(name)) between 1 and 80),
+  is_active boolean not null default true,
   unique (floor_id, name)
 );
 
@@ -83,6 +85,10 @@ create table if not exists assets (
   is_active   boolean not null default true,
   unique (room_id, name)
 );
+
+-- Untuk database yang dibuat sebelum lantai & ruangan bisa dinonaktifkan
+alter table floors add column if not exists is_active boolean not null default true;
+alter table rooms add column if not exists is_active boolean not null default true;
 
 create index if not exists idx_floors_building on floors(building_id);
 create index if not exists idx_rooms_floor on rooms(floor_id);
@@ -358,6 +364,17 @@ create or replace function fr_create_report(
 language plpgsql as $$
 declare v_id bigint; v_code text;
 begin
+  -- Lokasi/barang yang sudah dinonaktifkan admin tidak bisa dipilih untuk laporan baru
+  if exists (select 1 from rooms where id = p_room_id) and not exists (
+    select 1 from rooms r join floors f on f.id = r.floor_id join buildings b on b.id = f.building_id
+    where r.id = p_room_id and r.is_active and f.is_active and b.is_active
+  ) then
+    raise exception 'Lokasi ini sudah dinonaktifkan admin. Pilih lokasi lain.' using errcode = '22023';
+  end if;
+  if p_asset_id is not null and not exists (select 1 from assets where id = p_asset_id and is_active) then
+    raise exception 'Barang ini sudah dinonaktifkan admin. Pilih barang lain atau ketik nama barang.' using errcode = '22023';
+  end if;
+
   insert into reports (reporter_id, is_anonymous, building_id, floor_id, room_id, asset_id,
                        item_name, category_id, description, urgency, damaged_on)
   values (p_reporter_id, p_is_anonymous, 0, 0, p_room_id, p_asset_id,

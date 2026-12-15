@@ -1,7 +1,7 @@
 // Admin · Master lokasi: Gedung/Area -> Lantai -> Ruangan/Titik -> Barang/Fasilitas
 import { api } from '../api.js';
 import {
-  $, html, icon, mount, setBusy, showFieldError, toast, toHTML,
+  $, confirmDialog, html, icon, mount, setBusy, showFieldError, toast, toHTML,
 } from '../ui.js';
 
 const TYPES = {
@@ -17,7 +17,7 @@ export async function render(page, ctx, _p, alive) {
   let type = 'asset';
 
   mount(page, html`
-    <div class="page-head"><div><h1>Master Lokasi</h1><p>Data yang dipakai pada alur lokasi bertingkat saat pengguna melapor.</p></div></div>
+    <div class="page-head"><div><h1>Master Lokasi</h1><p>Data yang dipakai pada alur lokasi bertingkat saat pengguna melapor. Tambah, nonaktifkan, atau hapus gedung, lantai, ruangan, dan barang.</p></div></div>
     <div class="form-layout" style="grid-template-columns:360px minmax(0,1fr)">
       <section class="panel aside-sticky"><div class="panel-head"><h2>Tambah data</h2></div>
         <form class="panel-body" id="loc-form" novalidate style="display:grid;gap:12px">
@@ -55,15 +55,93 @@ export async function render(page, ctx, _p, alive) {
     }[type]);
   }
 
+  // Tombol aksi per baris: nonaktifkan/aktifkan dan hapus
+  const actions = (t, x, label) => html`<span class="tree-act">
+    <button type="button" class="btn btn-ghost btn-xs" data-act="toggle" data-type="${t}" data-id="${x.id}" data-name="${label}" data-active="${String(x.is_active !== false)}"
+      title="${x.is_active === false ? 'Aktifkan kembali' : 'Nonaktifkan (tidak muncul saat melapor)'}">${x.is_active === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+    <button type="button" class="btn btn-ghost btn-xs btn-danger" data-act="delete" data-type="${t}" data-id="${x.id}" data-name="${label}" aria-label="Hapus ${label}" title="Hapus">${icon('trash', 'i-sm')}</button>
+  </span>`;
+  const off = (x) => (x.is_active === false ? html`<span class="chip">nonaktif</span>` : '');
+
   function drawTree() {
+    // Pertahankan cabang yang sedang terbuka setelah data dimuat ulang
+    const open = new Set([...page.querySelectorAll('#tree details[open]')].map((d) => d.dataset.key));
+    const isOpen = (k, dflt) => (open.size ? open.has(k) : dflt);
     let nF = 0; let nR = 0; let nA = 0;
-    mount($('#tree', page), html`<ul class="tree">${meta.buildings.map((b) => html`<li><details ${meta.buildings.length < 3 ? html`open` : ''}>
-      <summary><span class="lv">Gedung</span><b>${b.name}</b><span class="chip mono">${b.code}</span>${b.is_active ? '' : html`<span class="chip">nonaktif</span>`}</summary>
-      <ul>${b.floors.map((f) => { nF += 1; return html`<li><details><summary><span class="lv">Lantai</span>${f.name}</summary>
-        <ul>${f.rooms.map((r) => { nR += 1; nA += r.assets.length; return html`<li><details><summary><span class="lv">Ruang</span>${r.name}${r.code && r.code !== r.name ? html` <span class="muted mono">${r.code}</span>` : ''}<span class="muted">· ${r.assets.length} barang</span></summary>
-          <ul>${r.assets.map((a) => html`<li class="asset">${icon('wrench', 'i-sm')}${a.name}${a.tag ? html`<span class="muted mono" style="font-size:12px">${a.tag}</span>` : ''}</li>`)}</ul></details></li>`; })}</ul></details></li>`; })}</ul></details></li>`)}</ul>`);
-    $('#counts', page).textContent = `${meta.buildings.length} gedung · ${nF} lantai · ${nR} ruangan · ${nA} barang`;
+    mount($('#tree', page), html`<ul class="tree">${meta.buildings.map((b) => html`<li><details data-key="b${b.id}" ${isOpen(`b${b.id}`, meta.buildings.length < 3) ? html`open` : ''}>
+      <summary class="${b.is_active === false ? 'is-off' : ''}"><span class="lv">Gedung</span><b>${b.name}</b><span class="chip mono">${b.code}</span>${off(b)}${actions('building', b, b.name)}</summary>
+      <ul>${b.floors.map((f) => { nF += 1; return html`<li><details data-key="f${f.id}" ${isOpen(`f${f.id}`, false) ? html`open` : ''}><summary class="${f.is_active === false ? 'is-off' : ''}"><span class="lv">Lantai</span>${f.name}${off(f)}${actions('floor', f, `${f.name} ${b.name}`)}</summary>
+        <ul>${f.rooms.map((r) => { nR += 1; nA += r.assets.length; return html`<li><details data-key="r${r.id}" ${isOpen(`r${r.id}`, false) ? html`open` : ''}><summary class="${r.is_active === false ? 'is-off' : ''}"><span class="lv">Ruang</span>${r.name}${r.code && r.code !== r.name ? html` <span class="muted mono">${r.code}</span>` : ''}<span class="muted">${r.assets.length} barang</span>${off(r)}${actions('room', r, r.name)}</summary>
+          <ul>${r.assets.length ? r.assets.map((a) => html`<li class="asset ${a.is_active === false ? 'is-off' : ''}">${icon('wrench', 'i-sm')}${a.name}${a.tag ? html`<span class="muted mono" style="font-size:12px">${a.tag}</span>` : ''}${off(a)}${actions('asset', a, a.name)}</li>`) : html`<li class="muted">Belum ada barang</li>`}</ul></details></li>`; })}</ul></details></li>`; })}</ul></details></li>`)}</ul>`);
+    $('#counts', page).textContent = `${meta.buildings.length} gedung, ${nF} lantai, ${nR} ruangan, ${nA} barang`;
   }
+
+  // Ringkasan isi yang ikut terhapus, untuk dialog konfirmasi
+  function contents(type, id) {
+    const n = { floors: 0, rooms: 0, assets: 0 };
+    const addRoom = (r) => { n.rooms += 1; n.assets += r.assets.length; };
+    const addFloor = (f) => { n.floors += 1; f.rooms.forEach(addRoom); };
+    for (const b of meta.buildings) {
+      if (type === 'building' && b.id === id) b.floors.forEach(addFloor);
+      for (const f of b.floors) {
+        if (type === 'floor' && f.id === id) f.rooms.forEach(addRoom);
+        for (const r of f.rooms) if (type === 'room' && r.id === id) n.assets += r.assets.length;
+      }
+    }
+    const parts = [n.floors && `${n.floors} lantai`, n.rooms && `${n.rooms} ruangan`, n.assets && `${n.assets} barang`].filter(Boolean);
+    return parts.length ? ` Isinya (${parts.join(', ')}) ikut terhapus.` : '';
+  }
+
+  async function reload() { meta = await ctx.meta(true); drawForm(); drawTree(); }
+
+  async function setActive(type, id, name, active) {
+    await api(`/admin/locations/${type}/${id}`, { method: 'PATCH', body: { is_active: active } });
+    toast(active ? `“${name}” diaktifkan kembali` : `“${name}” dinonaktifkan dan tidak muncul lagi saat melapor`);
+    await reload();
+  }
+
+  $('#tree', page).addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    e.preventDefault(); // jangan buka/tutup cabang saat tombol di dalam <summary> diklik
+    const { act, type, name } = btn.dataset;
+    const id = Number(btn.dataset.id);
+    const label = TYPES[type].label.split(' / ')[0];
+    btn.disabled = true;
+    try {
+      if (act === 'toggle') {
+        const active = btn.dataset.active !== 'true';
+        if (!active && type !== 'asset' && !(await confirmDialog({
+          title: `Nonaktifkan ${label.toLowerCase()}?`,
+          text: `“${name}” beserta isinya tidak akan muncul lagi saat pengguna melapor. Laporan lama tetap tersimpan. Bisa diaktifkan kembali kapan saja.`,
+          ok: 'Nonaktifkan',
+        }))) return;
+        await setActive(type, id, name, active);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: `Hapus ${label.toLowerCase()}?`,
+        text: `“${name}” akan dihapus permanen dari Master Lokasi.${contents(type, id)}${type === 'asset' ? ' Laporan lama tentang barang ini tetap tersimpan.' : ''}`,
+        ok: 'Hapus', danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api(`/admin/locations/${type}/${id}`, { method: 'DELETE' });
+        toast(`${label} “${name}” dihapus`);
+        await reload();
+      } catch (err) {
+        if (err.status !== 409 || err.details?.reason !== 'in_use') throw err;
+        // Masih dipakai laporan: tawarkan nonaktifkan sebagai gantinya
+        if (await confirmDialog({ title: 'Tidak bisa dihapus', text: err.message, ok: 'Nonaktifkan saja' })) {
+          await setActive(type, id, name, false);
+        }
+      }
+    } catch (err) {
+      toast(err.message, { error: true });
+    } finally {
+      if (btn.isConnected) btn.disabled = false;
+    }
+  });
 
   form.addEventListener('change', (e) => {
     if (e.target.name === 'type') { type = e.target.value; drawForm(); }
@@ -82,9 +160,8 @@ export async function render(page, ctx, _p, alive) {
     try {
       await api('/admin/locations', { method: 'POST', body });
       toast(`${TYPES[type].label} “${fd.name}” ditambahkan`);
-      meta = await ctx.meta(true);
       form.name.value = '';
-      drawForm(); drawTree();
+      await reload();
     } catch (err) {
       if (!showFieldError(form, err)) $('[data-error-for=_form]', form).textContent = err.message;
     } finally { setBusy(btn, false); }
