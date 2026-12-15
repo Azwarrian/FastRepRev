@@ -10,7 +10,12 @@ const OTHER = '__other';
 export async function render(page, ctx, _params, alive) {
   const meta = await ctx.meta();
   if (!alive()) return;
-  const buildings = meta.buildings.filter((b) => b.is_active);
+  // Hanya lokasi & barang aktif yang bisa dipilih (admin menerima data lengkap untuk Master Lokasi)
+  const on = (x) => x.is_active !== false;
+  const buildings = meta.buildings.filter(on).map((b) => ({
+    ...b,
+    floors: b.floors.filter(on).map((f) => ({ ...f, rooms: f.rooms.filter(on).map((r) => ({ ...r, assets: r.assets.filter(on) })) })),
+  }));
   const u = ctx.user;
 
   mount(page, html`

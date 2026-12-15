@@ -50,6 +50,8 @@ const routes = [
   ['PATCH', '/admin/renovations/:id', admin.updateRenovation],
   ['DELETE', '/admin/renovations/:id', admin.deleteRenovation],
   ['POST', '/admin/locations', admin.addLocation],
+  ['DELETE', '/admin/locations/:type/:id', admin.deleteLocation],
+  ['PATCH', '/admin/locations/:type/:id', admin.setLocationActive],
 ].map(([method, pattern, handler]) => {
   const keys = [];
   const regex = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; })}/?$`);
