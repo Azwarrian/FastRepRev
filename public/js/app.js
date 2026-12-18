@@ -1,6 +1,7 @@
 // Kerangka aplikasi: sesi, router berbasis hash, navigasi (sidebar desktop + tab bawah mobile).
 import { api, session, setUnauthorizedHandler } from './api.js';
 import { $, $$, errorState, html, icon, initials, mount, toast } from './ui.js';
+import { markEnvironment, pageTitle } from './env.js';
 import * as authView from './views/auth.js';
 import * as homeView from './views/home.js';
 import * as reportFormView from './views/report-form.js';
@@ -165,7 +166,7 @@ async function route() {
     mount(page, html`<div class="panel"><div class="state error">${icon('alert')}<b>Khusus admin</b><span>Menu ini hanya untuk admin sarana & prasarana.</span></div></div>`);
     return;
   }
-  document.title = `${r.title} — FastRep`;
+  document.title = pageTitle(r.title);
   const m = r.re.exec(path);
   const params = Object.fromEntries((r.params || []).map((k, i) => [k, m[i + 1]]));
   page.scrollTop = 0;
@@ -184,6 +185,7 @@ window.addEventListener('hashchange', route);
 
 // Validasi sesi saat aplikasi dibuka
 (async function start() {
+  markEnvironment();
   if (session.token) {
     try {
       const { user } = await api('/auth/me');

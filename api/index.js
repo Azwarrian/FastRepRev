@@ -19,6 +19,10 @@ const routes = [
       ok: Object.values(config).every(Boolean),
       service: 'fastrep-api',
       environment: process.env.VERCEL_ENV || (process.env.NETLIFY ? 'netlify' : 'local'),
+      // APP_ENV diisi 'production' atau 'staging' di pengaturan situs; database = ref project Supabase
+      // (bukan rahasia) supaya mudah memastikan situs staging tidak terhubung ke database production.
+      app_env: process.env.APP_ENV || null,
+      database: (/^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(process.env.SUPABASE_URL || '') || [])[1] || null,
       config,
       time: new Date().toISOString(),
     };

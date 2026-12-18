@@ -130,6 +130,38 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | `SUPABASE_SERVICE_ROLE_KEY` | Ya | Kunci service role. **Hanya di server**, jangan pernah masuk `public/`. |
 | `APP_JWT_SECRET` | Ya | String acak minimal 32 karakter untuk menandatangani token login. Buat dengan `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `SUPABASE_BUCKET` | Tidak | Default `fastrep-media` |
+| `APP_ENV` | Disarankan | `production` atau `staging`. Ditampilkan di `/api/health` untuk memastikan situs terhubung ke database yang benar. |
+
+---
+
+## Lingkungan: production dan staging
+
+Ada dua situs dan dua database yang sepenuhnya terpisah. Staging dipakai untuk uji penerimaan (UAT) sebelum perubahan dirilis ke production.
+
+| | Production (go live) | Staging (UAT) |
+|---|---|---|
+| Situs | https://fastreprev.netlify.app | https://fastrep-staging.netlify.app |
+| Branch GitHub | `netlify-deploy` | `staging` |
+| Project Supabase | `ltckmrfyonkgxrzferwj` (Azwarrian's Project) | `wrwdwywgfvylequjhtmc` (FastRep Staging) |
+| `APP_ENV` | `production` | `staging` |
+| Data | Laporan asli pengguna | Data contoh dari `seed.sql` + data uji, boleh dihapus |
+
+Situs staging menampilkan pita kuning "Situs uji coba (staging)", judul tab berawalan `[STAGING]`, dan memasang `noindex` (lihat `public/js/env.js`; dikenali dari nama host yang mengandung `staging`). Setiap situs memakai `APP_JWT_SECRET` sendiri, jadi token login dari staging tidak berlaku di production dan sebaliknya.
+
+### Alur rilis
+
+1. Kerjakan perubahan di branch fitur, lalu gabungkan ke `staging` dan push. Netlify otomatis men-deploy situs staging.
+2. Jika ada perubahan database, jalankan SQL-nya di project **staging** dulu (`schema.sql` aman dijalankan ulang).
+3. Penguji (UAT) mencoba di situs staging. Perbaiki di `staging` sampai lolos.
+4. Setelah lolos, gabungkan `staging` ke `netlify-deploy` dan push. Jalankan SQL yang sama di project **production**.
+5. Cek `https://fastreprev.netlify.app/api/health`: `ok` harus `true`, `app_env` = `production`, dan `database` = `ltckmrfyonkgxrzferwj`.
+
+```bash
+git checkout staging && git merge fitur-x && git push            # rilis ke staging
+git checkout netlify-deploy && git merge staging && git push     # rilis ke production setelah UAT lolos
+```
+
+Untuk mengulang database staging dari nol: jalankan `supabase/reset.sql`, lalu `schema.sql`, `storage.sql`, `seed.sql` di project staging, kemudian buat ulang akun UAT. **Jangan pernah menjalankan `reset.sql` atau `seed.sql` di project production.**
 
 ---
 
@@ -154,7 +186,7 @@ npm run check             # cek sintaks semua file JS
 
 ---
 
-## Akun contoh (dari seed.sql)
+## Akun contoh (dari seed.sql, hanya untuk lokal)
 
 | Username | Password | Peran |
 |---|---|---|
@@ -163,7 +195,7 @@ npm run check             # cek sintaks semua file JS
 | `budi`, `sari`, `rina`, `dimas`, `fajar` | `fastrep123` | Pengguna |
 | `Azury` | password lama tetap berlaku | Pengguna (akun lama) |
 
-Ganti password akun admin sebelum dipakai sungguhan.
+Password di atas tercantum di repo publik, jadi **hanya boleh dipakai di database lokal**. Di staging dan production, akun-akun ini sudah dinonaktifkan atau passwordnya diganti. Staging memakai akun UAT tersendiri yang passwordnya dibagikan langsung ke penguji, tidak disimpan di repo.
 
 ## Migrasi data lama
 
