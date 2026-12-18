@@ -634,3 +634,15 @@ begin
     grant execute on all functions in schema public to service_role;
   end if;
 end $$;
+
+-- search_path tetap untuk semua fungsi (saran Supabase Security Advisor:
+-- function_search_path_mutable). Aman dijalankan ulang.
+alter function fr_next_report_code() set search_path = public, pg_temp;
+alter function fr_today() set search_path = public, pg_temp;
+alter function fr_reports_sync_location() set search_path = public, pg_temp;
+alter function fr_insert_media(bigint, text, bigint, jsonb, bigint, bigint) set search_path = public, pg_temp;
+alter function fr_create_report(bigint, boolean, bigint, bigint, text, smallint, text, text, date, jsonb) set search_path = public, pg_temp;
+alter function fr_save_handling(bigint, bigint, text, text, integer, date, date, numeric, text, text) set search_path = public, pg_temp;
+alter function fr_complete_report(bigint, bigint, text, jsonb) set search_path = public, pg_temp;
+alter function fr_followup(bigint, bigint, text, text, jsonb) set search_path = public, pg_temp;
+alter function fr_stats(integer) set search_path = public, pg_temp;
