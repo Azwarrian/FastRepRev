@@ -663,3 +663,13 @@ dialog.modal .mfoot { display: flex; justify-content: flex-end; gap: 8px; paddin
 .lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(10, 12, 14, .9); display: grid; place-items: center; padding: 24px; }
 .lightbox img, .lightbox video { max-height: 88vh; max-width: 92vw; border-radius: 4px; }
 .lightbox button { position: absolute; top: 16px; right: 16px; }
+
+/* Pita penanda situs staging / lokal (lihat js/env.js) */
+.env-bar {
+  position: relative; z-index: 40;
+  padding: 7px 16px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--ink);
+  background: repeating-linear-gradient(-45deg, #fff4d6 0 14px, #fdebb8 14px 28px);
+  border-bottom: 1px solid #e0b54a;
+}
+.env-bar strong { font-weight: 600; }
+.env-bar a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }

@@ -3,6 +3,7 @@
 // jendela ruangan menyala oranye saat ada laporan, lalu berubah menjadi hijau saat beres.
 import { api } from '../api.js';
 import { $, html, mount, setBusy, showFieldError, toast } from '../ui.js';
+import { pageTitle } from '../env.js';
 
 const ITEMS = {
   A: ['Proyektor', 'AC', 'Lampu ruangan', 'Kursi kuliah', 'Stop kontak', 'Papan tulis'],
@@ -183,7 +184,7 @@ export function render(root, { onLogin }) {
 
   const main = $('.auth-main', root);
   const draw = () => {
-    document.title = `${mode === 'login' ? 'Masuk' : 'Daftar'} — FastRep`;
+    document.title = pageTitle(mode === 'login' ? 'Masuk' : 'Daftar');
     mount(main, html`
       <div class="auth-card">
         <div class="seg" role="tablist" aria-label="Pilih mode">
