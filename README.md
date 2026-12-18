@@ -141,11 +141,13 @@ Ada dua situs dan dua database yang sepenuhnya terpisah. Staging dipakai untuk u
 
 | | Production (go live) | Staging (UAT) |
 |---|---|---|
-| Situs | https://fastreprev.netlify.app | https://fastrep-staging.netlify.app |
+| Situs | https://fastreprev.netlify.app | https://fastrepstaging.netlify.app |
 | Branch GitHub | `netlify-deploy` | `staging` |
 | Project Supabase | `ltckmrfyonkgxrzferwj` (Azwarrian's Project) | `wrwdwywgfvylequjhtmc` (FastRep Staging) |
 | `APP_ENV` | `production` | `staging` |
 | Data | Laporan asli pengguna | Data contoh dari `seed.sql` + data uji, boleh dihapus |
+
+Di Netlify, hanya `APP_JWT_SECRET` dan `SUPABASE_SERVICE_ROLE_KEY` yang ditandai *secret*. `SUPABASE_URL` dan `APP_ENV` harus variabel biasa: Netlify secrets scanning menggagalkan build bila nilai variabel rahasia (misalnya kata `staging`) muncul di file repo.
 
 Situs staging menampilkan pita kuning "Situs uji coba (staging)", judul tab berawalan `[STAGING]`, dan memasang `noindex` (lihat `public/js/env.js`; dikenali dari nama host yang mengandung `staging`). Setiap situs memakai `APP_JWT_SECRET` sendiri, jadi token login dari staging tidak berlaku di production dan sebaliknya.
 
