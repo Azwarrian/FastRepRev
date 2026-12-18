@@ -80,6 +80,7 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/auth/register` | `{username, full_name, password}` → `{token, user}` | Publik |
 | POST | `/api/auth/login` | `{username, password}` → `{token, user}` | Publik |
 | GET | `/api/auth/me` | Profil sesi | Login |
+| POST | `/api/auth/password` | `{current_password, new_password}` → `{token, user}` (token lama tidak berlaku lagi) | Login |
 | GET | `/api/meta` | Kategori, pohon lokasi, opsi voting, durasi servis, aturan media | Login |
 | GET | `/api/renovations` | Banner renovasi yang aktif (untuk Beranda) | Login |
 | POST | `/api/uploads` | `{purpose, files:[{name,type,size}]}` → signed upload URL per file | Login (`perbaikan`: admin) |
