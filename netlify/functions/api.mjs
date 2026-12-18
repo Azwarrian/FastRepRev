@@ -8,6 +8,7 @@ export const config = { path: ['/api', '/api/*'] };
 const MAX_BODY = 256 * 1024; // sama dengan lib/http.js; file diunggah langsung ke Supabase Storage
 
 export default async function netlifyApi(request) {
+  process.env.NETLIFY ||= 'true'; // variabel build ini tidak tersedia saat fungsi berjalan
   const url = new URL(request.url);
   const hasBody = !['GET', 'HEAD'].includes(request.method);
   const body = hasBody ? await request.text() : undefined;
