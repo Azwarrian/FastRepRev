@@ -157,7 +157,7 @@ export function render(root, { onLogin }) {
   mount(root, html`
     <div class="auth">
       <section class="auth-side">
-        <a class="brand" href="#/masuk"><img src="/assets/logo.jpg" alt=""><span><b>FastRep</b><small>Sarpras Fakultas Sains dan Teknologi UIN</small></span></a>
+        <a class="brand" href="#/masuk"><img src="/assets/logo.png" alt=""><span><b>FastRep</b><small>Sarpras Fakultas Sains dan Teknologi UIN</small></span></a>
         <div class="cover-copy">
           <h1>Fasilitas kampus rusak? Laporkan dari ruangannya, pantau sampai benar-benar beres.</h1>
           <p>Setiap laporan tercatat dengan foto, ditangani petugas sarpras, dan baru ditutup setelah pelapor sendiri mengonfirmasi perbaikannya.</p>

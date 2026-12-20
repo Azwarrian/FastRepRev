@@ -70,7 +70,7 @@ function renderShell() {
   mount(root, html`
     <div class="app">
       <aside class="sidebar" aria-label="Navigasi utama">
-        <a class="brand" href="#/beranda"><img src="/assets/logo.jpg" alt=""><span><b>FastRep</b><small>Pelaporan fasilitas rusak</small></span></a>
+        <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt=""><span><b>FastRep</b><small>Pelaporan fasilitas rusak</small></span></a>
         <nav class="nav">
           <div class="nav-group">Pelapor</div>
           ${items.map(link)}
@@ -84,7 +84,7 @@ function renderShell() {
       </aside>
       <div class="main">
         <header class="topbar">
-          <a class="brand" href="#/beranda"><img src="/assets/logo.jpg" alt=""><span><b>FastRep</b></span></a>
+          <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt=""><span><b>FastRep</b></span></a>
           <span class="spacer"></span>
           ${u.role === 'admin' ? html`<a class="btn btn-sm" href="#/admin/statistik">${icon('chart', 'i-sm')} Statistik</a>` : ''}
           <a class="avatar" href="#/akun" aria-label="Akun">${initials(u.full_name)}</a>
