@@ -34,7 +34,9 @@ export async function render(page, ctx, _p, alive) {
     </div>`);
 
   const form = $('#loc-form', page);
-  const opt = (list, label, sel) => toHTML(html`<option value="">${label}</option>${list.map((x) => html`<option value="${x.id}" ${String(x.id) === sel ? html`selected` : ''}>${x.name}</option>`)}`);
+  // Kembalikan nilai raw (bukan string) agar aman dipakai di dalam template html`…`;
+  // untuk template string biasa, bungkus dengan toHTML().
+  const opt = (list, label, sel) => html`<option value="">${label}</option>${(list || []).map((x) => html`<option value="${x.id}" ${String(x.id) === sel ? html`selected` : ''}>${x.name}</option>`)}`;
 
   function drawForm() {
     const keep = { b: form.p_building?.value || '', f: form.p_floor?.value || '', r: form.p_room?.value || '' };
@@ -42,9 +44,9 @@ export async function render(page, ctx, _p, alive) {
     const f = b?.floors.find((x) => String(x.id) === keep.f);
     const need = { floor: ['b'], room: ['b', 'f'], asset: ['b', 'f', 'r'] }[type] || [];
     $('#parents', form).innerHTML = [
-      need.includes('b') ? `<div class="field"><label for="p-b">Gedung</label><select class="select" id="p-b" name="p_building">${opt(meta.buildings, 'Pilih gedung…', keep.b)}</select></div>` : '',
-      need.includes('f') ? `<div class="field"><label for="p-f">Lantai</label><select class="select" id="p-f" name="p_floor" ${b ? '' : 'disabled'}>${opt(b?.floors || [], 'Pilih lantai…', keep.f)}</select></div>` : '',
-      need.includes('r') ? `<div class="field"><label for="p-r">Ruangan</label><select class="select" id="p-r" name="p_room" ${f ? '' : 'disabled'}>${opt(f?.rooms || [], 'Pilih ruangan…', keep.r)}</select></div>` : '',
+      need.includes('b') ? `<div class="field"><label for="p-b">Gedung</label><select class="select" id="p-b" name="p_building">${toHTML(opt(meta.buildings, 'Pilih gedung…', keep.b))}</select></div>` : '',
+      need.includes('f') ? `<div class="field"><label for="p-f">Lantai</label><select class="select" id="p-f" name="p_floor" ${b ? '' : 'disabled'}>${toHTML(opt(b?.floors || [], 'Pilih lantai…', keep.f))}</select></div>` : '',
+      need.includes('r') ? `<div class="field"><label for="p-r">Ruangan</label><select class="select" id="p-r" name="p_room" ${f ? '' : 'disabled'}>${toHTML(opt(f?.rooms || [], 'Pilih ruangan…', keep.r))}</select></div>` : '',
     ].join('') + '<span class="error-text" data-error-for="parent_id"></span>';
     $('#extra', form).innerHTML = toHTML({
       building: html`<div class="field"><label for="x-code">Kode gedung</label><input class="input mono" id="x-code" name="code" maxlength="12" placeholder="mis. D"><span class="error-text" data-error-for="code"></span></div>`,
