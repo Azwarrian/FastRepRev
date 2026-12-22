@@ -1,6 +1,6 @@
 // Laporan Saya: laporan milik pengguna, dikelompokkan per status, dengan aksi lanjutan.
 import { api } from '../api.js';
-import { bindVotes, reportCard } from '../components.js';
+import { bindPrefetch, bindVotes, reportCard } from '../components.js';
 import { openReportDrawer } from '../drawer.js';
 import {
   $, STATUS, confirmDialog, emptyState, errorState, html, icon, loadingCards, mount, toast,
@@ -91,5 +91,6 @@ export async function render(page, ctx, _params, alive) {
     }
   });
   bindVotes($('#list', page), (code) => items.find((r) => r.code === code));
+  bindPrefetch($('#list', page));
   await load();
 }

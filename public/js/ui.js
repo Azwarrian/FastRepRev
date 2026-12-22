@@ -55,6 +55,8 @@ const P = {
   arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   zap: '<path d="M13 3 4 14h7l-1 7 9-11h-7z"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -97,6 +99,16 @@ export function fmtMoney(n, { compact = false } = {}) {
 }
 export const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 export const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+
+// Foto profil bulat: gambar bila ada, inisial bila tidak, ikon tersamar untuk pelapor anonim.
+// Ukuran lewat --av supaya satu kelas dipakai di sidebar, kartu, komentar, dan halaman profil.
+export function avatar(name, url, { size = 32, anon = false, cls = '' } = {}) {
+  if (anon) return html`<span class="avatar avatar-anon ${cls}" style="--av:${size}px" aria-hidden="true">${icon('eyeoff', 'i-sm')}</span>`;
+  if (url) {
+    return html`<span class="avatar ${cls}" style="--av:${size}px"><img src="${url}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
+  }
+  return html`<span class="avatar ${cls}" style="--av:${size}px" aria-hidden="true">${initials(name)}</span>`;
+}
 
 // ---------- Label domain ----------
 export const STATUS = {

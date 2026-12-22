@@ -1,6 +1,6 @@
 // Kerangka aplikasi: sesi, router berbasis hash, navigasi (sidebar desktop + tab bawah mobile).
 import { api, session, setUnauthorizedHandler } from './api.js';
-import { $, $$, errorState, html, icon, initials, mount, toast } from './ui.js';
+import { $, $$, avatar, errorState, html, icon, mount, toast } from './ui.js';
 import { markEnvironment, pageTitle } from './env.js';
 import * as authView from './views/auth.js';
 import * as homeView from './views/home.js';
@@ -20,7 +20,7 @@ const ROUTES = [
   { re: /^\/lapor$/, view: reportFormView, nav: 'lapor', title: 'Lapor Fasilitas' },
   { re: /^\/laporan-saya$/, view: myReportsView, nav: 'saya', title: 'Laporan Saya' },
   { re: /^\/laporan\/(FR-\d+)$/i, view: detailView, nav: null, title: 'Detail Laporan', params: ['code'] },
-  { re: /^\/akun$/, view: accountView, nav: 'akun', title: 'Akun' },
+  { re: /^\/akun$/, view: accountView, nav: 'akun', title: 'Profil saya' },
   { re: /^\/admin$/, view: adminQueueView, nav: 'antrian', title: 'Antrian Penanganan', admin: true },
   { re: /^\/admin\/statistik$/, view: adminStatsView, nav: 'statistik', title: 'Statistik', admin: true },
   { re: /^\/admin\/renovasi$/, view: adminRenoView, nav: 'renovasi', title: 'Info Renovasi', admin: true },
@@ -38,7 +38,20 @@ const ctx = {
   },
   refreshBadges: () => refreshBadges(),
   logout: () => logout(),
+  // Perbarui data pengguna (mis. foto profil baru) + semua foto profil di kerangka tanpa render ulang
+  setUser(user, token = session.token) {
+    session.save(token, user);
+    paintMe();
+  },
 };
+
+function paintMe() {
+  const u = session.user;
+  if (!u) return;
+  $$('[data-me-avatar]').forEach((el) => {
+    mount(el, avatar(u.full_name, u.avatar_url, { size: Number(el.dataset.meAvatar) || 32 }));
+  });
+}
 
 setUnauthorizedHandler(() => {
   if (!session.token) return;
@@ -70,24 +83,26 @@ function renderShell() {
   mount(root, html`
     <div class="app">
       <aside class="sidebar" aria-label="Navigasi utama">
-        <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt=""><span><b>FastRep</b><small>Pelaporan fasilitas rusak</small></span></a>
+        <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt="" width="34" height="34"><span><b>FastRep</b><small>Pelaporan fasilitas rusak</small></span></a>
         <nav class="nav">
           <div class="nav-group">Pelapor</div>
           ${items.map(link)}
           ${u.role === 'admin' ? html`<div class="nav-group">Admin Sarpras</div>${admin.map(link)}` : ''}
+          <div class="nav-group">Akun</div>
+          <a href="#/akun" data-nav="akun" class="nav-me"><span data-me-avatar="20"></span><span>Profil saya</span></a>
         </nav>
         <div class="sidebar-foot">
-          <a class="avatar" href="#/akun" title="Akun">${initials(u.full_name)}</a>
-          <div class="who"><b>${u.full_name}</b><small>@${u.username} · ${u.role === 'admin' ? 'Admin' : 'Pengguna'}</small></div>
-          <button class="btn btn-ghost btn-sm" data-action="logout" title="Keluar" aria-label="Keluar">${icon('logout', 'i-sm')}</button>
+          <a class="avatar-link" href="#/akun" title="Profil saya" data-me-avatar="36"></a>
+          <a class="who" href="#/akun"><b>${u.full_name}</b><small>@${u.username} · ${u.role === 'admin' ? 'Admin' : 'Pengguna'}</small></a>
+          <button class="btn btn-ghost btn-sm btn-icon" data-action="logout" title="Keluar" aria-label="Keluar">${icon('logout', 'i-sm')}</button>
         </div>
       </aside>
       <div class="main">
         <header class="topbar">
-          <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt=""><span><b>FastRep</b></span></a>
+          <a class="brand" href="#/beranda"><img src="/assets/logo.png" alt="" width="28" height="28"><span><b>FastRep</b></span></a>
           <span class="spacer"></span>
           ${u.role === 'admin' ? html`<a class="btn btn-sm" href="#/admin/statistik">${icon('chart', 'i-sm')} Statistik</a>` : ''}
-          <a class="avatar" href="#/akun" aria-label="Akun">${initials(u.full_name)}</a>
+          <a class="avatar-link" href="#/akun" aria-label="Profil saya" data-me-avatar="32"></a>
         </header>
         <main class="page" id="page" tabindex="-1"></main>
       </div>
@@ -97,22 +112,20 @@ function renderShell() {
         <a href="#/laporan-saya" data-nav="saya">${icon('list')}<span>Laporan Saya</span><span class="dot" data-badge-dot="saya" hidden></span></a>
         ${u.role === 'admin'
           ? html`<a href="#/admin" data-nav="antrian">${icon('inbox')}<span>Admin</span><span class="dot" data-badge-dot="antrian" hidden></span></a>`
-          : html`<a href="#/akun" data-nav="akun">${icon('user')}<span>Akun</span></a>`}
+          : ''}
+        <a href="#/akun" data-nav="akun"><span data-me-avatar="22" class="tab-av"></span><span>Profil</span></a>
       </nav>
     </div>`);
   $('[data-action=logout]', root).addEventListener('click', logout);
+  paintMe();
   refreshBadges();
 }
 
 async function refreshBadges() {
   try {
-    const mine = await api('/reports', { query: { scope: 'mine', page_size: 5 } });
-    setBadge('saya', mine.counts?.perlu_konfirmasi || 0);
-    if (ctx.isAdmin) {
-      const q = await api('/reports', { query: { scope: 'queue', status: 'menunggu', page_size: 5 } });
-      const r = await api('/reports', { query: { scope: 'queue', status: 'dibuka_ulang', page_size: 5 } });
-      setBadge('antrian', (q.total || 0) + (r.total || 0));
-    }
+    const b = await api('/me/badges'); // satu permintaan ringan (hanya hitungan)
+    setBadge('saya', b.saya || 0);
+    if (b.antrian !== null) setBadge('antrian', b.antrian || 0);
   } catch { /* lencana opsional */ }
 }
 function setBadge(key, n) {

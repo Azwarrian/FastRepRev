@@ -19,7 +19,23 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
+// Prefetch GET ringan (mis. detail laporan saat kursor/ jari menyentuh kartu) supaya drawer terbuka
+// tanpa menunggu. Setiap permintaan yang mengubah data mengosongkan cache ini.
+const prefetched = new Map();
+const PREFETCH_TTL = 20000;
+export function prefetch(path) {
+  const hit = prefetched.get(path);
+  if (hit && Date.now() - hit.at < PREFETCH_TTL) return;
+  prefetched.set(path, { at: Date.now(), p: api(path).catch(() => null) });
+}
+export function takePrefetched(path) {
+  const hit = prefetched.get(path);
+  prefetched.delete(path);
+  return hit && Date.now() - hit.at < PREFETCH_TTL ? hit.p : null;
+}
+
 export async function api(path, { method = 'GET', body, query } = {}) {
+  if (method !== 'GET') prefetched.clear();
   const url = new URL(`/api${path}`, location.origin);
   if (query) Object.entries(query).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v); });
   const headers = { Accept: 'application/json' };

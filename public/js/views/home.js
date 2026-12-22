@@ -1,10 +1,13 @@
-// Beranda: banner info renovasi, toolbar filter satu baris, dan feed kartu laporan.
+// Beranda: ringkasan (sapaan + angka status), banner renovasi, toolbar filter, feed kartu laporan.
 // Klik kartu membuka drawer detail (Ctrl/⌘+klik tetap membuka halaman penuh).
+// Data terakhir disimpan di memori: kembali ke Beranda langsung tampil, lalu diperbarui diam-diam.
 import { api } from '../api.js';
-import { bindVotes, renovationBanners, renovationDialog, reportCard } from '../components.js';
+import {
+  bindPrefetch, bindVotes, renovationBanners, renovationDialog, reportCard,
+} from '../components.js';
 import { openReportDrawer } from '../drawer.js';
 import {
-  $, $$, debounce, emptyState, errorState, html, icon, loadingCards, mount, toHTML,
+  $, $$, avatar, debounce, emptyState, errorState, fmtNum, html, icon, loadingCards, mount, toHTML,
 } from '../ui.js';
 
 const DEFAULTS = { q: '', status: '', building_id: '', category_id: '', sort: 'terbaru' };
@@ -25,16 +28,50 @@ const SORTS = [
   { value: 'terlama', label: 'Terlama' },
 ];
 const FILTER_KEYS = ['q', 'status', 'building_id', 'category_id'];
+const cache = { home: null, feed: null, scrollY: 0 }; // bertahan selama tab terbuka
+
+function hero(user, home) {
+  const st = home?.stats;
+  const first = String(user.full_name || '').split(/\s+/)[0] || user.username;
+  const n = (v) => (st ? fmtNum(v) : '–');
+  const pressed = (v) => String(state.status === v);
+  return html`<section class="hero" aria-label="Ringkasan FastRep">
+    <div class="hero-top">
+      <div class="hero-hi">
+        ${avatar(user.full_name, user.avatar_url, { size: 48, cls: 'hero-av' })}
+        <div><p class="hero-k">FastRep · Sarpras Fakultas Sains dan Teknologi UIN</p><h1>Halo, ${first}</h1></div>
+      </div>
+      <div class="hero-cta">
+        <a class="btn btn-light" href="#/lapor">${icon('plus', 'i-sm')} Lapor fasilitas</a>
+        <a class="btn btn-onpri" href="#/laporan-saya">${icon('list', 'i-sm')} Laporan saya${st?.mine_to_confirm ? html`<span class="hero-badge num" title="Menunggu konfirmasi Anda">${st.mine_to_confirm}</span>` : ''}</a>
+      </div>
+    </div>
+    <p class="hero-lead">Laporkan fasilitas kampus yang rusak, dukung prioritas perbaikan, dan pantau prosesnya sampai pelapor sendiri mengonfirmasi hasilnya.</p>
+    <div class="hero-stats">
+      <button type="button" class="hstat" data-stat="aktif" aria-pressed="${pressed('aktif')}">
+        <span class="k">Sedang ditangani</span><b class="num">${n(st?.aktif)}</b><span class="s">menunggu, diproses, dilaporkan ulang</span></button>
+      <button type="button" class="hstat" data-stat="konfirmasi" aria-pressed="${pressed('konfirmasi')}">
+        <span class="k">Menunggu konfirmasi</span><b class="num">${n(st?.konfirmasi)}</b><span class="s">sudah diperbaiki, dicek pelapor</span></button>
+      <button type="button" class="hstat" data-stat="selesai" aria-pressed="${pressed('selesai')}">
+        <span class="k">Selesai diperbaiki</span><b class="num">${n(st?.selesai)}</b><span class="s">dari <span class="num">${n(st?.total)}</span> laporan</span></button>
+      <div class="hstat is-static">
+        <span class="k">Rata-rata penyelesaian</span><b class="num">${st?.avg_resolve_days != null ? String(st.avg_resolve_days).replace('.', ',') : '–'}<small> hari</small></b><span class="s">laporan selesai 6 bulan terakhir</span></div>
+    </div>
+    <ul class="hero-trust">
+      <li>${icon('shield', 'i-sm')}Ditangani langsung admin sarpras</li>
+      <li>${icon('image', 'i-sm')}Bukti foto sebelum & sesudah perbaikan</li>
+      <li>${icon('check', 'i-sm')}Ditutup setelah pelapor mengonfirmasi</li>
+    </ul>
+  </section>`;
+}
 
 export async function render(page, ctx, _params, alive) {
   const metaP = ctx.meta();
-  const renoP = api('/renovations').catch(() => ({ items: [] }));
+  const homeP = api('/home').catch(() => null);
   mount(page, html`
-    <div class="page-head">
-      <div><h1>Beranda</h1><p>Laporan fasilitas rusak dari seluruh pengguna. Dukung prioritas perbaikan atau tambahkan info lewat komentar.</p></div>
-      <a class="btn btn-pri" href="#/lapor">${icon('plus', 'i-sm')} Lapor fasilitas</a>
-    </div>
-    <div id="renos"></div>
+    <div id="hero">${hero(ctx.user, cache.home)}</div>
+    <div id="renos">${renovationBanners(cache.home?.renovations)}</div>
+    <div class="section-head"><h2>Laporan terbaru</h2><p>Dari seluruh pengguna. Dukung prioritas perbaikan atau tambahkan info lewat komentar.</p></div>
     <section class="filterbar" role="search" aria-label="Cari dan filter laporan">
       <div class="filterbar-row">
         <label class="search"><span class="sr-only">Cari laporan</span>${icon('search', 'i-sm')}
@@ -52,13 +89,20 @@ export async function render(page, ctx, _params, alive) {
     </section>
     <div id="feed" class="feed">${loadingCards()}</div>`);
 
-  const [meta, renos] = await Promise.all([metaP, renoP]);
-  if (!alive()) return;
-
   const bar = $('.filterbar', page);
   const feed = $('#feed', page);
-  const renoItems = renos.items || [];
-  mount($('#renos', page), renovationBanners(renoItems));
+  let renoItems = cache.home?.renovations || [];
+  const paintHome = (home) => {
+    if (!home || !alive()) return;
+    cache.home = home;
+    renoItems = home.renovations || [];
+    mount($('#hero', page), hero(ctx.user, home));
+    mount($('#renos', page), renovationBanners(renoItems));
+  };
+  homeP.then(paintHome);
+
+  const meta = await metaP;
+  if (!alive()) return;
 
   const buildings = meta.buildings.filter((b) => b.is_active);
   $('[name=building_id]', bar).insertAdjacentHTML('beforeend', toHTML(html`${buildings.map((b) => html`<option value="${b.id}">${b.name}</option>`)}`));
@@ -104,13 +148,17 @@ export async function render(page, ctx, _params, alive) {
     mount(el, html`<b class="num">${total}</b> laporan${hasFilter() ? ' cocok' : ''}${items.length < total ? html`<span class="muted"> · menampilkan <span class="num">${items.length}</span></span>` : ''}`);
   }
 
-  async function load(reset = true) {
+  async function load(reset = true, { silent = false } = {}) {
     const seq = ++reqSeq;
-    if (reset) { pageNo = 1; items = []; mount(feed, loadingCards()); feed.setAttribute('aria-busy', 'true'); }
+    // silent: segarkan data yang sudah tampil tanpa skeleton. Ukuran = kelipatan PAGE_SIZE (maks. 45)
+    // supaya "Muat lebih banyak" berikutnya tetap melanjutkan dari posisi yang benar.
+    const size = silent ? Math.min(3, Math.max(1, Math.ceil(items.length / PAGE_SIZE))) * PAGE_SIZE : PAGE_SIZE;
+    if (reset && !silent) { pageNo = 1; items = []; mount(feed, loadingCards()); feed.setAttribute('aria-busy', 'true'); }
     syncBar();
     try {
-      const res = await api('/reports', { query: { scope: 'feed', page: pageNo, page_size: PAGE_SIZE, ...state } });
+      const res = await api('/reports', { query: { scope: 'feed', page: silent ? 1 : pageNo, page_size: size, ...state } });
       if (!alive() || seq !== reqSeq) return; // abaikan respons lama (mis. saat mengetik cepat)
+      if (silent) { items = []; pageNo = size / PAGE_SIZE; }
       items = items.concat(res.items);
       total = res.total;
       if (res.facets) facets = res.facets;
@@ -124,8 +172,10 @@ export async function render(page, ctx, _params, alive) {
   }
 
   function draw() {
+    cache.feed = { key: JSON.stringify(state), items, total, facets, pageNo };
     syncBar();
     drawCount();
+    syncHeroStats();
     if (!items.length) {
       mount(feed, html`<div class="panel">${hasFilter()
         ? emptyState('Tidak ada laporan yang cocok', `Tidak ditemukan laporan untuk filter: ${FILTER_KEYS.filter((k) => state[k] !== DEFAULTS[k]).map(labelOf).join(', ')}.`,
@@ -160,7 +210,20 @@ export async function render(page, ctx, _params, alive) {
     load();
   }
 
+  // Angka di ringkasan berfungsi sebagai pintasan filter status
+  function syncHeroStats() {
+    $$('#hero [data-stat]', page).forEach((b) => b.setAttribute('aria-pressed', String(state.status === b.dataset.stat)));
+  }
+  $('#hero', page).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-stat]');
+    if (!b) return;
+    state.status = state.status === b.dataset.stat ? '' : b.dataset.stat;
+    load();
+    bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   bindVotes(feed, (code) => items.find((r) => r.code === code));
+  bindPrefetch(feed);
 
   feed.addEventListener('click', (e) => {
     if (e.target.closest('[data-action=more]')) {
@@ -208,5 +271,23 @@ export async function render(page, ctx, _params, alive) {
     });
   });
 
-  await load();
+  // Simpan posisi gulir supaya kembali ke Beranda tidak mulai dari atas lagi
+  let raf = 0;
+  const onScroll = () => {
+    if (!alive()) { window.removeEventListener('scroll', onScroll); return; }
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; cache.scrollY = window.scrollY; });
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  const cached = cache.feed;
+  if (cached && cached.key === JSON.stringify(state)) {
+    ({ items, total, facets, pageNo } = cached);
+    draw();
+    requestAnimationFrame(() => window.scrollTo(0, cache.scrollY));
+    load(true, { silent: true });
+  } else {
+    cache.scrollY = 0;
+    await load();
+  }
 }

@@ -1,8 +1,8 @@
 // Komponen bersama: kartu laporan, grup voting, banner + dialog renovasi.
 // Semua data dari Supabase dirender lewat html`` (escape otomatis) — tidak ada innerHTML mentah.
-import { api } from './api.js';
+import { api, prefetch } from './api.js';
 import {
-  VOTES, fmtDate, handlingSummary, html, icon, locationPath, mount, stamp, statusBadge, toast, toHTML, todayISO, urgencyTag,
+  VOTES, avatar, fmtDate, handlingSummary, html, icon, locationPath, mount, stamp, statusBadge, toast, toHTML, todayISO, urgencyTag,
 } from './ui.js';
 
 // ---------- Voting: tombol pill tersegmentasi ----------
@@ -36,29 +36,36 @@ function mediaPreview(r) {
 }
 
 // ---------- Kartu laporan ----------
-// Header: kode · urgensi · status + waktu.  Body: judul, lokasi, ringkasan, chip metadata, media.
+// Kepala: foto + nama pelapor, waktu, status.  Isi: kode · urgensi, judul, kotak berjudul
+// (Lokasi, Kategori, Tanggal rusak, Penanganan), kotak "Deskripsi kerusakan", foto 4:3.
 // Aksi: voting (sekunder) · komentar · Lihat detail (tersier) · aksi khusus (extra).
 export function reportCard(r, { extra = '' } = {}) {
   const hs = handlingSummary(r.handling, r.status);
   const desc = (r.description || '').trim();
+  const anon = r.is_anonymous;
   return html`<article class="rcard" data-code="${r.code}">
     <header class="rcard-head">
-      <span class="rcode num">${r.code}</span>
-      ${urgencyTag(r.urgency)}
-      ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dibuka ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
-      <span class="rcard-when">${statusBadge(r.status)}${stamp(r.created_at)}</span>
+      ${avatar(r.reporter_display, r.reporter_avatar_url, { size: 36, anon })}
+      <div class="rcard-who">
+        <b>${anon ? 'Anonim' : r.reporter_display}${r.is_mine ? html`<span class="you">Anda</span>` : ''}</b>
+        <span>melaporkan ${stamp(r.created_at)}</span>
+      </div>
+      <span class="rcard-status">${statusBadge(r.status)}</span>
     </header>
     <div class="rcard-body">
       <div class="rcard-info">
+        <div class="rcard-tags">
+          <span class="rcode num">${r.code}</span>${urgencyTag(r.urgency)}
+          ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dibuka ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+        </div>
         <h3 class="rcard-title"><a href="#/laporan/${r.code}" data-open="${r.code}">${r.item_name}</a></h3>
-        ${locationPath(r.location)}
-        ${desc ? html`<p class="rcard-desc">${desc}</p>` : ''}
-        <ul class="rcard-meta" aria-label="Info laporan">
-          <li class="chip">${icon('layers', 'i-sm')}${r.category_name}</li>
-          <li class="chip">${r.is_anonymous ? html`${icon('eyeoff', 'i-sm')}<span>Anonim${r.is_mine ? ' · Anda' : ''}</span>` : html`${icon('user', 'i-sm')}<span>${r.reporter_display}${r.is_mine ? ' · Anda' : ''}</span>`}</li>
-          <li class="chip">${icon('calendar', 'i-sm')}<span>Rusak <span class="num">${fmtDate(r.damaged_on, { year: false })}</span></span></li>
-          ${hs ? html`<li class="chip ${hs.late ? 'chip-acc' : 'chip-pri'}">${icon(hs.method === 'beli' ? 'cart' : 'wrench', 'i-sm')}${hs.text}</li>` : ''}
-        </ul>
+        <dl class="rtiles">
+          <div class="rtile rtile-loc"><dt>Lokasi</dt><dd>${locationPath(r.location)}</dd></div>
+          <div class="rtile"><dt>Kategori</dt><dd>${r.category_name}</dd></div>
+          <div class="rtile"><dt>Tanggal rusak</dt><dd class="num">${fmtDate(r.damaged_on)}</dd></div>
+          ${hs ? html`<div class="rtile ${hs.late ? 'is-late' : 'is-ok'}"><dt>Penanganan</dt><dd>${icon(hs.method === 'beli' ? 'cart' : 'wrench', 'i-sm')}${hs.text}</dd></div>` : ''}
+        </dl>
+        ${desc ? html`<div class="rbox"><div class="box-title">Deskripsi kerusakan</div><p>${desc}</p></div>` : ''}
       </div>
       ${mediaPreview(r)}
     </div>
@@ -72,6 +79,24 @@ export function reportCard(r, { extra = '' } = {}) {
       </span>
     </footer>
   </article>`;
+}
+
+// Prefetch detail saat kursor berhenti di kartu atau jari mulai menekan, supaya drawer terbuka instan
+export function bindPrefetch(container) {
+  let timer;
+  const go = (card) => {
+    if (!card || card.dataset.pf) return;
+    card.dataset.pf = '1';
+    prefetch(`/reports/${card.dataset.code}`);
+  };
+  container.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const card = e.target.closest('.rcard[data-code]');
+    clearTimeout(timer);
+    if (card) timer = setTimeout(() => go(card), 120);
+  });
+  container.addEventListener('pointerdown', (e) => go(e.target.closest('.rcard[data-code]')));
+  container.addEventListener('focusin', (e) => go(e.target.closest('.rcard[data-code]')));
 }
 
 // Pasang handler voting pada kontainer daftar; perbarui grup tombol tanpa render ulang seluruh daftar

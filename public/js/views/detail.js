@@ -1,9 +1,9 @@
 // Detail laporan: info lengkap, bukti, penanganan admin, bukti perbaikan, konfirmasi/laporan ulang,
 // voting, riwayat status, dan komentar.
-import { api } from '../api.js';
+import { api, takePrefetched } from '../api.js';
 import { MediaPicker } from '../media-picker.js';
 import {
-  $, $$, DURATION, STATUS, VOTES, confirmDialog, daysBetween, fmtDate, fmtDateTime, fmtMoney, html, icon, initials,
+  $, $$, DURATION, STATUS, VOTES, avatar, confirmDialog, daysBetween, fmtDate, fmtDateTime, fmtMoney, html, icon,
   lightbox, locationPath, mount, relTime, setBusy, showFieldError, stamp, statusBadge, toast, todayISO, urgencyTag,
 } from '../ui.js';
 
@@ -21,7 +21,9 @@ export async function renderReport(container, ctx, code, {
   const c = code.toUpperCase();
   let first = true;
   const reload = async () => {
-    const data = await api(`/reports/${c}`);
+    // Pertama kali: pakai hasil prefetch (bila ada) supaya detail tampil seketika
+    const pre = first ? takePrefetched(`/reports/${c}`) : null;
+    const data = (pre && await pre) || await api(`/reports/${c}`);
     if (!alive()) return;
     draw(container, ctx, data, reload, { compact, onDeleted });
     onLoaded?.(data);
@@ -123,12 +125,12 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
       ${locationPath(r.location)}
     </div>
     <dl class="facts">
-      <div><dt>Pelapor</dt><dd>${r.is_anonymous ? html`${r.reporter_display}${isAdmin ? html` <span class="muted">(${r.reporter_full_name})</span>` : ''}` : r.reporter_display}${r.is_mine ? ' · Anda' : ''}</dd></div>
+      <div><dt>Pelapor</dt><dd class="who-dd">${avatar(r.reporter_display, r.reporter_avatar_url, { size: 24, anon: r.is_anonymous })}<span>${r.is_anonymous ? html`${r.reporter_display}${isAdmin ? html` <span class="muted">(${r.reporter_full_name})</span>` : ''}` : r.reporter_display}${r.is_mine ? ' · Anda' : ''}</span></dd></div>
       <div><dt>Tgl. kerusakan</dt><dd class="num">${fmtDate(r.damaged_on)}</dd></div>
       <div><dt>Kategori</dt><dd>${r.category_name}</dd></div>
       <div><dt>Dilaporkan</dt><dd>${stamp(r.created_at)}</dd></div>
     </dl>
-    ${r.description ? html`<div class="desc">${r.description}</div>` : ''}
+    ${r.description ? html`<div class="desc"><div class="box-title">Deskripsi kerusakan</div><p>${r.description}</p></div>` : ''}
   </article>`;
 
   const handlingSec = html`<section class="panel">
@@ -154,7 +156,7 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
     <div class="panel-head"><h2>Komentar</h2><span class="sub"><span class="num">${comments.length}</span> komentar</span></div>
     <div class="panel-body">
       ${comments.length ? html`<ul class="comments">${comments.map((c) => html`<li class="comment">
-        <span class="avatar ${c.is_admin ? 'adm' : ''} ${c.is_reporter && r.is_anonymous && !c.by.startsWith('Anda') && !isAdmin ? 'anon' : ''}">${c.is_reporter && r.is_anonymous && !isAdmin && !c.by.startsWith('Anda') ? '?' : initials(c.by)}</span>
+        ${avatar(c.by, c.avatar_url, { size: 32, anon: c.is_reporter && r.is_anonymous && !isAdmin && !c.by.startsWith('Anda'), cls: c.is_admin ? 'adm' : '' })}
         <div><div class="who-line"><b>${c.by}</b><time class="num" datetime="${c.created_at}" title="${fmtDateTime(c.created_at)}">${relTime(c.created_at)}</time>
           ${c.can_delete ? html`<button class="del" data-del-comment="${c.id}">Hapus</button>` : ''}</div>
           <div class="body">${c.body}</div></div></li>`)}</ul>`

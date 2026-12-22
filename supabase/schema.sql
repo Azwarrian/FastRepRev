@@ -38,6 +38,9 @@ create table if not exists app_users (
   created_at    timestamptz not null default now()
 );
 create unique index if not exists ux_app_users_username on app_users (lower(username));
+-- Foto profil (opsional): URL publik + path objek di Storage (folder avatar/<user_id>/)
+alter table app_users add column if not exists avatar_url  text check (avatar_url is null or char_length(avatar_url) <= 500);
+alter table app_users add column if not exists avatar_path text check (avatar_path is null or char_length(avatar_path) <= 300);
 
 -- =====================================================================
 -- Master data: kategori & lokasi bertingkat
@@ -310,7 +313,8 @@ select
   h.started_on          as handling_started_on,
   h.estimated_done_on,
   h.completed_at        as handling_completed_at,
-  coalesce(md.videos, 0) as video_count   -- kolom baru selalu di akhir (syarat create or replace view)
+  coalesce(md.videos, 0) as video_count,  -- kolom baru selalu di akhir (syarat create or replace view)
+  u.avatar_url           as reporter_avatar_url
 from reports r
 join buildings b   on b.id = r.building_id
 join floors f      on f.id = r.floor_id

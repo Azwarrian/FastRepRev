@@ -81,6 +81,10 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/auth/login` | `{username, password}` → `{token, user}` | Publik |
 | GET | `/api/auth/me` | Profil sesi | Login |
 | POST | `/api/auth/password` | `{current_password, new_password}` → `{token, user}` (token lama tidak berlaku lagi) | Login |
+| PUT | `/api/auth/avatar` | `{path}` hasil unggahan `purpose: "avatar"` (1 gambar, maks. 2 MB) → `{user}`; foto lama dihapus | Login |
+| DELETE | `/api/auth/avatar` | Hapus foto profil → `{user}` | Login |
+| GET | `/api/home` | Ringkasan Beranda: `stats {total, aktif, konfirmasi, selesai, mine_to_confirm, avg_resolve_days}` + `renovations` aktif | Login |
+| GET | `/api/me/badges` | Lencana menu `{saya, antrian}` (hanya hitungan) | Login |
 | GET | `/api/meta` | Kategori, pohon lokasi, opsi voting, durasi servis, aturan media | Login |
 | GET | `/api/renovations` | Banner renovasi yang aktif (untuk Beranda) | Login |
 | POST | `/api/uploads` | `{purpose, files:[{name,type,size}]}` → signed upload URL per file | Login (`perbaikan`: admin) |
@@ -140,10 +144,12 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | Berkas | Isi |
 |---|---|
 | `public/js/ui.js` | Templating aman (`html```, semua nilai di-escape), format tanggal/angka, badge status, pill urgensi, `stamp()` (waktu relatif + tanggal lengkap), skeleton, toast, dialog, lightbox |
-| `public/js/components.js` | `reportCard()` (kartu laporan), `voteGroup()` (tombol voting tersegmentasi), `renovationBanners()` + `renovationDialog()` |
+| `public/js/components.js` | `reportCard()` (kartu laporan: kepala pelapor berfoto, kotak berjudul Lokasi/Kategori/Tanggal rusak/Penanganan, kotak Deskripsi), `voteGroup()`, `bindPrefetch()`, `renovationBanners()` + `renovationDialog()` |
 | `public/js/drawer.js` | Drawer detail laporan (`<dialog>` modal di sisi kanan) |
 | `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`) |
-| `public/js/views/home.js` | Beranda: toolbar filter, feed, muat lebih banyak, pembaruan kartu setelah drawer ditutup |
+| `public/js/views/home.js` | Beranda: ringkasan (angka status = pintasan filter), toolbar filter, feed, muat lebih banyak. Data terakhir & posisi gulir disimpan di memori, jadi kembali ke Beranda tampil seketika lalu diperbarui diam-diam |
+| `public/js/views/account.js` | Profil saya: foto profil (dipotong persegi & diperkecil ke 320 px di browser sebelum diunggah), info akun, ganti password |
+| `public/js/api.js` | Klien API + `prefetch()`: detail laporan diambil saat kursor/jari menyentuh kartu, sehingga drawer terbuka tanpa menunggu |
 | `public/css/app.css` | Satu berkas, dikelompokkan per komponen: toolbar (`.filterbar`), kartu (`.rcard`), voting (`.vote`), banner (`.reno`), drawer (`dialog.drawer`) |
 
 Aturan yang dipakai di semua komponen: jarak `12px`/`16px` (`--gap`, `--gap-lg`), border `1px`, fokus keyboard `outline 2px` hijau (`:focus-visible`), angka memakai `tabular-nums` (kelas `.num`), dan hanya urgensi tinggi yang memakai pill oranye solid.

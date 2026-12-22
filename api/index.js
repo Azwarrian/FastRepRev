@@ -32,6 +32,10 @@ const routes = [
   ['POST', '/auth/login', auth.login],
   ['GET', '/auth/me', auth.me],
   ['POST', '/auth/password', auth.changePassword],
+  ['PUT', '/auth/avatar', auth.setAvatar],
+  ['DELETE', '/auth/avatar', auth.deleteAvatar],
+  ['GET', '/home', reports.homeSummary],
+  ['GET', '/me/badges', reports.badges],
 
   ['GET', '/meta', meta],
   ['GET', '/public/summary', publicSummary],
