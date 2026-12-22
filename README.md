@@ -169,7 +169,7 @@ Ada dua situs dan dua database yang sepenuhnya terpisah. Keduanya di-hosting di 
 
 | | Production (go live) | Staging (UAT) |
 |---|---|---|
-| Situs | https://fastrep-live.vercel.app | https://fastrep-staging.vercel.app |
+| Situs | https://fastreprev.vercel.app (juga fastrep-live.vercel.app) | https://fastrep-staging.vercel.app |
 | Deploy Vercel | Production (branch `netlify-deploy`) | Preview branch `staging` (domain `fastrep-staging.vercel.app` ditautkan ke branch ini) |
 | Branch GitHub | `netlify-deploy` | `staging` |
 | Project Supabase | `ltckmrfyonkgxrzferwj` (Azwarrian's Project) | `wrwdwywgfvylequjhtmc` (FastRep Staging) |
@@ -186,7 +186,7 @@ Situs staging menampilkan pita kuning "Situs uji coba (staging)", judul tab bera
 2. Jika ada perubahan database, jalankan SQL-nya di project **staging** dulu (`schema.sql` aman dijalankan ulang).
 3. Penguji (UAT) mencoba di situs staging. Perbaiki di `staging` sampai lolos.
 4. Setelah lolos, gabungkan `staging` ke `netlify-deploy` dan push. Jalankan SQL yang sama di project **production**.
-5. Cek `https://fastrep-live.vercel.app/api/health`: `ok` harus `true`, `app_env` = `production`, dan `database` = `ltckmrfyonkgxrzferwj`.
+5. Cek `https://fastreprev.vercel.app/api/health`: `ok` harus `true`, `app_env` = `production`, dan `database` = `ltckmrfyonkgxrzferwj`.
 
 ```bash
 git checkout staging && git merge fitur-x && git push            # rilis ke staging

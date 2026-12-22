@@ -26,7 +26,7 @@ export function markEnvironment() {
   bar.className = 'env-bar';
   bar.setAttribute('role', 'note');
   bar.innerHTML = APP_ENV === 'staging'
-    ? '<strong>Situs uji coba (staging).</strong> Data di sini hanya untuk pengujian dan bisa dihapus kapan saja. Situs resmi: <a href="https://fastrep-live.vercel.app">fastrep-live.vercel.app</a>'
+    ? '<strong>Situs uji coba (staging).</strong> Data di sini hanya untuk pengujian dan bisa dihapus kapan saja. Situs resmi: <a href="https://fastreprev.vercel.app">fastreprev.vercel.app</a>'
     : '<strong>Server lokal.</strong> Mode pengembangan.';
   document.body.prepend(bar);
 }
