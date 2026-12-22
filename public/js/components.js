@@ -8,8 +8,10 @@ import {
 // ---------- Voting: tombol pill tersegmentasi ----------
 export function voteGroup(r) {
   const v = r.votes || {};
-  const disabled = r.is_mine || r.status === 'selesai';
-  const reason = r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri' : r.status === 'selesai' ? 'Voting ditutup karena laporan sudah selesai' : '';
+  const disabled = r.is_mine || r.status === 'selesai' || r.status === 'ditolak';
+  const reason = r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri'
+    : r.status === 'selesai' ? 'Voting ditutup karena laporan sudah selesai'
+      : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin' : '';
   return html`<div class="vote" role="group" aria-label="Voting prioritas ${r.code}" data-vote-group="${r.code}" ${reason ? html`title="${reason}"` : ''}>
     ${VOTES.map((o) => {
       const n = v[o.value] || 0;

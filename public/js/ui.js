@@ -55,6 +55,9 @@ const P = {
   arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   zap: '<path d="M13 3 4 14h7l-1 7 9-11h-7z"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 6l3 3M14 8l2 2"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
@@ -117,6 +120,7 @@ export const STATUS = {
   perlu_konfirmasi: 'Perlu konfirmasi',
   selesai: 'Selesai',
   dibuka_ulang: 'Dilaporkan ulang',
+  ditolak: 'Ditolak',
 };
 export const URGENCY = { rendah: 'Rendah', sedang: 'Sedang', tinggi: 'Tinggi' };
 export const DURATION = { '1-2_hari': '1–2 hari', '3-7_hari': '3–7 hari', '1-2_minggu': '1–2 minggu', '2-4_minggu': '2–4 minggu', custom: 'Khusus' };

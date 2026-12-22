@@ -181,7 +181,8 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
           <span class="meter"><i style="width:${pct}%"></i></span>${mine ? html`<span class="mine">Pilihan Anda · klik untuk batal</span>` : ''}</button>`;
       })}
       <p class="vote-note">${can.vote ? 'Satu suara per pengguna. Pilih opsi lain untuk mengganti, klik pilihan Anda untuk membatalkan.'
-        : r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
+        : r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri.'
+          : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
     </div>
   </section>`;
 
@@ -193,24 +194,68 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
         <div class="m">${h.by} · <span class="num">${fmtDateTime(h.created_at)}</span></div></div></li>`)}</ul></div>
   </section>`;
 
-  const admin = isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : '';
+  const admin = html`${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}${rejectPanel(can)}`;
+  const top = html`${rejectedBlock(data)}${followupBlock(r, can)}`;
   const media2 = mediaSection(media, handlings);
 
   if (opts.compact) {
     // Drawer: satu kolom, aksi yang menunggu pengguna/admin di atas, diskusi di bawah
     mount(page, html`<div class="detail compact">
-      ${head}${followupBlock(r, can)}${media2}${admin}${handlingSec}${voteSec}${historySec}${followupsSec}${commentsSec}
+      ${head}${top}${media2}${admin}${handlingSec}${voteSec}${historySec}${followupsSec}${commentsSec}
     </div>`);
   } else {
     mount(page, html`
       <div class="crumbs"><a href="#/beranda">Beranda</a><span>›</span><span class="mono">${r.code}</span></div>
       <div class="detail">
-        <div class="stack">${head}${followupBlock(r, can)}${media2}${handlingSec}${followupsSec}${commentsSec}</div>
+        <div class="stack">${head}${top}${media2}${handlingSec}${followupsSec}${commentsSec}</div>
         <aside class="stack">${admin}${voteSec}${historySec}</aside>
       </div>`);
   }
 
   bind(page, ctx, data, reload, opts);
+}
+
+const REJECT_REASONS = [
+  'Laporan ganda — sudah dilaporkan sebelumnya',
+  'Bukan kerusakan / fasilitas berfungsi normal',
+  'Di luar wewenang sarpras FST',
+  'Informasi tidak cukup untuk ditindaklanjuti',
+  'Termasuk pekerjaan renovasi yang sedang berjalan',
+];
+
+// Kotak alasan penolakan (dilihat semua pengguna) + tombol batalkan untuk admin
+function rejectedBlock(data) {
+  const { rejection: rj, can } = data;
+  if (!rj) return '';
+  return html`<section class="callout callout-muted" id="followup">
+    <h3>${icon('ban', 'i-sm')} Laporan ini ditolak admin sarpras</h3>
+    <div class="reject-reason"><div class="box-title">Alasan penolakan</div><p>${rj.reason || '—'}</p></div>
+    <p class="muted" style="font-size:12.5px">${rj.by} · <span class="num">${fmtDateTime(rj.at)}</span>. Voting ditutup. Bila keberatan, tulis komentar di bawah.</p>
+    ${can.unreject ? html`<div class="actions"><button class="btn btn-sm" data-action="unreject">${icon('repeat', 'i-sm')} Batalkan penolakan</button></div>` : ''}
+  </section>`;
+}
+
+// Panel admin: tolak laporan dengan alasan wajib
+function rejectPanel(can) {
+  if (!can.reject) return '';
+  return html`<section class="panel" id="reject-panel">
+    <div class="panel-head"><h2>${icon('ban', 'i-sm')} Tolak laporan</h2></div>
+    <div class="panel-body">
+      <p class="hint" style="margin-bottom:10px">Untuk laporan ganda, bukan kerusakan, atau di luar wewenang. Alasan ditampilkan ke pelapor.</p>
+      <button type="button" class="btn btn-sm btn-ghost btn-danger" data-action="show-reject">${icon('ban', 'i-sm')} Tolak laporan…</button>
+      <form data-form="reject" hidden novalidate class="form-stack" style="margin-top:4px">
+        <div class="reason-picks" role="group" aria-label="Alasan cepat">
+          ${REJECT_REASONS.map((x) => html`<button type="button" class="chip chip-pick" data-reason="${x}">${x}</button>`)}
+        </div>
+        <div class="field"><label for="rj-reason">Alasan penolakan</label>
+          <textarea class="textarea" id="rj-reason" name="reason" maxlength="500" style="min-height:72px" placeholder="Jelaskan singkat, mis. sudah dilaporkan di FR-0012."></textarea>
+          <span class="error-text" data-error-for="reason"></span></div>
+        <div class="error-text" data-error-for="_form"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-acc btn-sm" type="submit">${icon('ban', 'i-sm')} Tolak laporan</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="hide-reject">Batal</button></div>
+      </form>
+    </div>
+  </section>`;
 }
 
 function followupBlock(r, can) {
@@ -321,6 +366,28 @@ function bind(page, ctx, data, reload, opts = {}) {
       f.hidden = action === 'hide-reopen';
       if (!f.hidden) $('textarea', f).focus();
     }
+    if (action === 'show-reject' || action === 'hide-reject') {
+      const f = $('[data-form=reject]', page);
+      f.hidden = action === 'hide-reject';
+      $('[data-action=show-reject]', page).hidden = !f.hidden;
+      if (!f.hidden) $('textarea', f).focus();
+    }
+    const pick = e.target.closest('[data-reason]');
+    if (pick) {
+      const ta = $('[data-form=reject] textarea', page);
+      ta.value = pick.dataset.reason;
+      ta.focus();
+    }
+    if (action === 'unreject') {
+      const ok = await confirmDialog({ title: `Batalkan penolakan ${r.code}?`, text: 'Laporan kembali ke antrian dengan status Menunggu dan voting dibuka lagi.', ok: 'Batalkan penolakan' });
+      if (!ok) return;
+      try {
+        await api(`/reports/${r.code}/unreject`, { method: 'POST' });
+        toast('Penolakan dibatalkan. Laporan kembali ke antrian.');
+        ctx.refreshBadges();
+        reload();
+      } catch (err) { toast(err.message, { error: true }); }
+    }
     if (action === 'confirm') {
       const ok = await confirmDialog({ title: 'Konfirmasi perbaikan selesai?', text: `Laporan ${r.code} akan ditutup dengan status Selesai. Jika nanti rusak lagi, Anda tetap bisa melaporkannya kembali.`, ok: 'Ya, sudah beres' });
       if (!ok) return;
@@ -383,6 +450,27 @@ function bind(page, ctx, data, reload, opts = {}) {
       setBusy(btn, false);
       if (err.details?.field === 'media') pickers.laporan_ulang.setError(err.message);
       else if (!showFieldError(form, err)) toast(err.message, { error: true });
+    }
+  });
+
+  // Admin: tolak laporan
+  $('[data-form=reject]', page)?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const reason = form.reason.value.trim();
+    if (reason.length < 5) { showFieldError(form, { message: 'Tulis alasan penolakan (min. 5 karakter)', details: { field: 'reason' } }); return; }
+    const ok = await confirmDialog({ title: `Tolak laporan ${r.code}?`, text: `Pelapor akan melihat alasan: “${reason}”. Penolakan bisa dibatalkan nanti.`, ok: 'Tolak laporan', danger: true });
+    if (!ok) return;
+    const btn = $('button[type=submit]', form);
+    setBusy(btn, true, 'Menolak…');
+    try {
+      await api(`/reports/${r.code}/reject`, { method: 'POST', body: { reason } });
+      toast(`Laporan ${r.code} ditolak`);
+      ctx.refreshBadges();
+      reload();
+    } catch (err) {
+      setBusy(btn, false);
+      if (!showFieldError(form, err)) $('[data-error-for=_form]', form).textContent = err.message;
     }
   });
 

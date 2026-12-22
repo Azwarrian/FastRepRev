@@ -12,6 +12,7 @@ import * as adminQueueView from './views/admin-queue.js';
 import * as adminStatsView from './views/admin-stats.js';
 import * as adminRenoView from './views/admin-renovations.js';
 import * as adminLocView from './views/admin-locations.js';
+import * as adminResetView from './views/admin-resets.js';
 
 const root = document.getElementById('root');
 
@@ -25,6 +26,7 @@ const ROUTES = [
   { re: /^\/admin\/statistik$/, view: adminStatsView, nav: 'statistik', title: 'Statistik', admin: true },
   { re: /^\/admin\/renovasi$/, view: adminRenoView, nav: 'renovasi', title: 'Info Renovasi', admin: true },
   { re: /^\/admin\/lokasi$/, view: adminLocView, nav: 'lokasi', title: 'Master Lokasi', admin: true },
+  { re: /^\/admin\/reset-password$/, view: adminResetView, nav: 'reset', title: 'Reset password', admin: true },
 ];
 
 let metaCache = null;
@@ -72,6 +74,7 @@ function navLinks() {
     { key: 'statistik', href: '#/admin/statistik', icon: 'chart', label: 'Statistik' },
     { key: 'renovasi', href: '#/admin/renovasi', icon: 'megaphone', label: 'Info Renovasi' },
     { key: 'lokasi', href: '#/admin/lokasi', icon: 'building', label: 'Master Lokasi' },
+    { key: 'reset', href: '#/admin/reset-password', icon: 'key', label: 'Reset password', badge: 'reset' },
   ];
   return { items, admin };
 }
@@ -126,6 +129,7 @@ async function refreshBadges() {
     const b = await api('/me/badges'); // satu permintaan ringan (hanya hitungan)
     setBadge('saya', b.saya || 0);
     if (b.antrian !== null) setBadge('antrian', b.antrian || 0);
+    if (b.reset !== null && b.reset !== undefined) setBadge('reset', b.reset || 0);
   } catch { /* lencana opsional */ }
 }
 function setBadge(key, n) {
@@ -146,7 +150,7 @@ function renderAuth() {
       session.save(token, user);
       metaCache = null;
       renderShell();
-      if (/^#\/(masuk|daftar)?$/.test(location.hash) || !location.hash) location.hash = '#/beranda';
+      if (/^#\/(masuk|daftar|lupa-password)?$/.test(location.hash) || !location.hash) location.hash = '#/beranda';
       else route();
     },
   });
@@ -158,7 +162,7 @@ async function route() {
   if (!session.token) { renderAuth(); return; }
   if (!$('#page')) renderShell();
   const path = (location.hash.replace(/^#/, '') || '/beranda').split('?')[0];
-  if (path === '/masuk' || path === '/daftar') { location.replace('#/beranda'); return; }
+  if (path === '/masuk' || path === '/daftar' || path === '/lupa-password') { location.replace('#/beranda'); return; }
   const r = ROUTES.find((x) => x.re.test(path));
   // Elemen halaman baru setiap navigasi supaya event listener view sebelumnya tidak terbawa
   const old = $('#page');

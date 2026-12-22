@@ -105,6 +105,7 @@ create index if not exists idx_assets_room on assets(room_id);
 --   perlu_konfirmasi  admin menandai selesai + mengunggah bukti, menunggu pelapor
 --   selesai           pelapor mengonfirmasi perbaikan
 --   dibuka_ulang      dilaporkan kembali karena masih rusak (aktif lagi)
+--   ditolak           ditolak admin dengan alasan (laporan ganda, bukan kerusakan, dll.)
 -- =====================================================================
 create table if not exists reports (
   id            bigint generated always as identity primary key,
@@ -121,7 +122,7 @@ create table if not exists reports (
   urgency       text not null default 'sedang' check (urgency in ('rendah', 'sedang', 'tinggi')),
   damaged_on    date not null default fr_today(),
   status        text not null default 'menunggu'
-                check (status in ('menunggu', 'diproses', 'perlu_konfirmasi', 'selesai', 'dibuka_ulang')),
+                check (status in ('menunggu', 'diproses', 'perlu_konfirmasi', 'selesai', 'dibuka_ulang', 'ditolak')),
   reopen_count  integer not null default 0 check (reopen_count >= 0),
   resolved_at   timestamptz,
   created_at    timestamptz not null default now(),
@@ -652,3 +653,80 @@ alter function fr_save_handling(bigint, bigint, text, text, integer, date, date,
 alter function fr_complete_report(bigint, bigint, text, jsonb) set search_path = public, pg_temp;
 alter function fr_followup(bigint, bigint, text, text, jsonb) set search_path = public, pg_temp;
 alter function fr_stats(integer) set search_path = public, pg_temp;
+
+-- =====================================================================
+-- Status "ditolak" (admin menolak laporan dengan alasan) + reset password lewat admin
+-- Aman dijalankan ulang.
+-- =====================================================================
+alter table reports drop constraint if exists reports_status_check;
+alter table reports add constraint reports_status_check
+  check (status in ('menunggu', 'diproses', 'perlu_konfirmasi', 'selesai', 'dibuka_ulang', 'ditolak'));
+
+-- Tolak laporan: alasan wajib, tercatat di riwayat status (dibaca sebagai alasan penolakan)
+create or replace function fr_reject_report(p_report_id bigint, p_admin_id bigint, p_reason text)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare v_status text;
+begin
+  select status into v_status from reports where id = p_report_id for update;
+  if v_status is null then raise exception 'Laporan tidak ditemukan' using errcode = 'P0002'; end if;
+  if v_status not in ('menunggu', 'diproses', 'dibuka_ulang') then
+    raise exception 'Hanya laporan yang belum selesai yang bisa ditolak' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_reason, ''))) < 5 then
+    raise exception 'Tulis alasan penolakan (min. 5 karakter)' using errcode = '22023';
+  end if;
+  update reports set status = 'ditolak', updated_at = now() where id = p_report_id;
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (p_report_id, v_status, 'ditolak', left(btrim(p_reason), 500), p_admin_id);
+end $$;
+
+-- Batalkan penolakan: laporan kembali ke antrian sebagai "menunggu"
+create or replace function fr_unreject_report(p_report_id bigint, p_admin_id bigint)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare v_status text;
+begin
+  select status into v_status from reports where id = p_report_id for update;
+  if v_status is null then raise exception 'Laporan tidak ditemukan' using errcode = 'P0002'; end if;
+  if v_status <> 'ditolak' then raise exception 'Laporan ini tidak berstatus ditolak' using errcode = '22023'; end if;
+  update reports set status = 'menunggu', updated_at = now() where id = p_report_id;
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (p_report_id, 'ditolak', 'menunggu', 'Penolakan dibatalkan admin', p_admin_id);
+end $$;
+
+-- Permintaan reset password. Kode tidak disimpan, hanya HMAC-nya (code_hash).
+create table if not exists password_resets (
+  id            bigint generated always as identity primary key,
+  user_id       bigint not null references app_users(id) on delete cascade,
+  contact       text check (contact is null or char_length(contact) <= 120),
+  status        text not null default 'menunggu'
+                check (status in ('menunggu', 'dikirim', 'dipakai', 'ditolak', 'kedaluwarsa')),
+  code_hash     text,
+  attempts      integer not null default 0,
+  requested_at  timestamptz not null default now(),
+  issued_at     timestamptz,
+  issued_by     bigint references app_users(id) on delete set null,
+  expires_at    timestamptz,
+  used_at       timestamptz
+);
+create index if not exists idx_password_resets_user on password_resets(user_id, requested_at desc);
+create index if not exists idx_password_resets_status on password_resets(status);
+alter table password_resets enable row level security;
+
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on password_resets from %I', r);
+      execute format('revoke execute on function fr_reject_report(bigint, bigint, text) from %I', r);
+      execute format('revoke execute on function fr_unreject_report(bigint, bigint) from %I', r);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant all on password_resets to service_role;
+    grant execute on function fr_reject_report(bigint, bigint, text) to service_role;
+    grant execute on function fr_unreject_report(bigint, bigint) to service_role;
+  end if;
+end $$;
+revoke execute on function fr_reject_report(bigint, bigint, text) from public;
+revoke execute on function fr_unreject_report(bigint, bigint) from public;

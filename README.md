@@ -81,6 +81,8 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/auth/login` | `{username, password}` → `{token, user}` | Publik |
 | GET | `/api/auth/me` | Profil sesi | Login |
 | POST | `/api/auth/password` | `{current_password, new_password}` → `{token, user}` (token lama tidak berlaku lagi) | Login |
+| POST | `/api/auth/forgot` | `{username, contact?}` minta reset password; jawaban selalu sama (tidak membocorkan username) | Publik |
+| POST | `/api/auth/reset` | `{username, code, new_password}` → `{token, user}`; kode 8 karakter dari admin, berlaku 60 menit, maks. 5 kali salah | Publik |
 | PUT | `/api/auth/avatar` | `{path}` hasil unggahan `purpose: "avatar"` (1 gambar, maks. 2 MB) → `{user}`; foto lama dihapus | Login |
 | DELETE | `/api/auth/avatar` | Hapus foto profil → `{user}` | Login |
 | GET | `/api/home` | Ringkasan Beranda: `stats {total, aktif, konfirmasi, selesai, mine_to_confirm, avg_resolve_days}` + `renovations` aktif | Login |
@@ -98,6 +100,12 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/reports/:code/followup` | `{action:'konfirmasi'\|'laporkan_ulang', note, media}` | Pelapor (konfirmasi); pelapor/pengguna (laporan ulang) |
 | PUT | `/api/reports/:code/handling` | `{method, service_duration, service_days, started_on, estimated_done_on, estimated_cost, vendor, note}` | Admin |
 | POST | `/api/reports/:code/complete` | `{note, media:[{path}]}`, minimal 1 bukti | Admin |
+| POST | `/api/reports/:code/reject` | `{reason}` tolak laporan (min. 5 karakter); alasan tampil ke pelapor, voting & penanganan ditutup | Admin |
+| POST | `/api/reports/:code/unreject` | Batalkan penolakan → status `menunggu` | Admin |
+| GET | `/api/admin/password-resets` | Permintaan reset (aktif + 14 hari terakhir) | Admin |
+| POST | `/api/admin/password-resets` | `{username}` buat kode langsung → `{code, expires_at}` (kode hanya tampil sekali) | Admin |
+| POST | `/api/admin/password-resets/:id/code` | Buat / buat ulang kode untuk permintaan | Admin |
+| POST | `/api/admin/password-resets/:id/reject` | Tolak permintaan reset | Admin |
 | GET | `/api/admin/stats?year=2026` | Statistik per tahun | Admin |
 | GET/POST | `/api/admin/renovations` | Daftar / buat info renovasi | Admin |
 | PATCH/DELETE | `/api/admin/renovations/:id` | Ubah (termasuk aktif/nonaktif) / hapus | Admin |

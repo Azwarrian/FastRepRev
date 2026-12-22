@@ -19,6 +19,7 @@ const STATUS_OPTS = [
   { value: 'aktif', label: 'Belum selesai', facet: 'aktif' },
   { value: 'konfirmasi', label: 'Menunggu konfirmasi', facet: 'konfirmasi' },
   { value: 'selesai', label: 'Selesai', facet: 'selesai' },
+  { value: 'ditolak', label: 'Ditolak', facet: 'ditolak' },
 ];
 const SORTS = [
   { value: 'terbaru', label: 'Terbaru' },
