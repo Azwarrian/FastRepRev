@@ -3,7 +3,7 @@
 // Data terakhir disimpan di memori: kembali ke Beranda langsung tampil, lalu diperbarui diam-diam.
 import { api } from '../api.js';
 import {
-  bindPrefetch, bindVotes, renovationBanners, renovationDialog, reportCard,
+  bindEdit, bindPrefetch, bindVotes, renovationBanners, renovationDialog, reportCard,
 } from '../components.js';
 import { openReportDrawer } from '../drawer.js';
 import {
@@ -224,6 +224,7 @@ export async function render(page, ctx, _params, alive) {
   });
 
   bindVotes(feed, (code) => items.find((r) => r.code === code));
+  bindEdit(feed, ctx, (code) => items.find((r) => r.code === code), refreshOne);
   bindPrefetch(feed);
 
   feed.addEventListener('click', (e) => {

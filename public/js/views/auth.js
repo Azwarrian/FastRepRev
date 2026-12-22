@@ -152,9 +152,7 @@ async function loadSummary(scope) {
 }
 
 export function render(root, { onLogin }) {
-  let mode = location.hash === '#/daftar' ? 'register' : location.hash.startsWith('#/lupa-password') ? 'forgot' : 'login';
-  let forgotStep = 'request'; // request | reset
-  let forgotUser = '';
+  let mode = location.hash === '#/daftar' ? 'register' : 'login';
 
   mount(root, html`
     <div class="auth">
@@ -186,8 +184,7 @@ export function render(root, { onLogin }) {
 
   const main = $('.auth-main', root);
   const draw = () => {
-    document.title = pageTitle(mode === 'login' ? 'Masuk' : mode === 'register' ? 'Daftar' : 'Lupa password');
-    if (mode === 'forgot') { drawForgot(); return; }
+    document.title = pageTitle(mode === 'login' ? 'Masuk' : 'Daftar');
     mount(main, html`
       <div class="auth-card">
         <div class="seg" role="tablist" aria-label="Pilih mode">
@@ -201,7 +198,7 @@ export function render(root, { onLogin }) {
             <div class="field"><label for="username">Username</label>
               <input class="input" id="username" name="username" autocomplete="username" required autofocus>
               <span class="error-text" data-error-for="username"></span></div>
-            <div class="field"><div class="label-row"><label for="password">Password</label><a href="#/lupa-password" data-mode="forgot" class="small-link">Lupa password?</a></div>
+            <div class="field"><label for="password">Password</label>
               <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
               <span class="error-text" data-error-for="password"></span></div>
             <div class="error-text" data-error-for="_form" role="alert"></div>
@@ -235,8 +232,7 @@ export function render(root, { onLogin }) {
     main.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', (e) => {
       e.preventDefault();
       mode = b.dataset.mode;
-      forgotStep = 'request';
-      history.replaceState(null, '', mode === 'login' ? '#/masuk' : mode === 'register' ? '#/daftar' : '#/lupa-password');
+      history.replaceState(null, '', mode === 'login' ? '#/masuk' : '#/daftar');
       draw();
     }));
 
@@ -263,94 +259,5 @@ export function render(root, { onLogin }) {
       }
     });
   };
-  // ---------- Lupa password: minta kode ke admin → masukkan kode + password baru ----------
-  function drawForgot() {
-    const isReq = forgotStep === 'request';
-    mount(main, html`
-      <div class="auth-card">
-        <a href="#/masuk" data-back class="small-link back-link">← Kembali ke halaman masuk</a>
-        <h2>Lupa password</h2>
-        <p class="auth-lead">Minta kode reset ke admin sarpras, lalu masukkan kode itu untuk membuat password baru.</p>
-        <div class="seg seg-block" role="tablist" aria-label="Langkah reset" style="margin-top:16px">
-          <button type="button" role="tab" aria-pressed="${String(isReq)}" data-step="request">1 · Minta kode</button>
-          <button type="button" role="tab" aria-pressed="${String(!isReq)}" data-step="reset">2 · Punya kode</button>
-        </div>
-        ${isReq ? html`
-          <form novalidate data-form="forgot">
-            <div class="field"><label for="f-username">Username</label>
-              <input class="input" id="f-username" name="username" autocomplete="username" value="${forgotUser}" required autofocus>
-              <span class="error-text" data-error-for="username"></span></div>
-            <div class="field"><label for="f-contact">No. WhatsApp atau email <span class="opt">(opsional)</span></label>
-              <input class="input" id="f-contact" name="contact" maxlength="120" autocomplete="tel" placeholder="mis. 0812xxxx atau nama@uinjkt.ac.id">
-              <span class="hint">Supaya admin bisa mengirim kode ke Anda. Bisa juga datang langsung ke ruang sarpras.</span></div>
-            <div class="error-text" data-error-for="_form" role="alert"></div>
-            <button class="btn btn-pri btn-lg btn-block" type="submit">Kirim permintaan ke admin</button>
-          </form>
-          <p class="auth-switch">Sudah menerima kode? <a href="#/lupa-password" data-step="reset">Masukkan kode</a></p>` : html`
-          <form novalidate data-form="reset">
-            <div class="field"><label for="r-username">Username</label>
-              <input class="input" id="r-username" name="username" autocomplete="username" value="${forgotUser}" required ${forgotUser ? '' : html`autofocus`}></div>
-            <div class="field"><label for="r-code">Kode reset</label>
-              <input class="input mono code-input" id="r-code" name="code" autocomplete="one-time-code" inputmode="text" maxlength="9" placeholder="ABCD-2345" required ${forgotUser ? html`autofocus` : ''}>
-              <span class="hint">8 karakter dari admin, berlaku 60 menit.</span>
-              <span class="error-text" data-error-for="code"></span></div>
-            <div class="field"><label for="r-new">Password baru</label>
-              <input class="input" id="r-new" name="new_password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
-              <span class="hint">Minimal 8 karakter.</span>
-              <span class="error-text" data-error-for="new_password"></span></div>
-            <div class="field"><label for="r-confirm">Ulangi password baru</label>
-              <input class="input" id="r-confirm" name="confirm_password" type="password" autocomplete="new-password" required>
-              <span class="error-text" data-error-for="confirm_password"></span></div>
-            <div class="error-text" data-error-for="_form" role="alert"></div>
-            <button class="btn btn-pri btn-lg btn-block" type="submit">Simpan password & masuk</button>
-          </form>`}
-      </div>`);
-
-    $('[data-back]', main).addEventListener('click', (e) => {
-      e.preventDefault(); mode = 'login'; history.replaceState(null, '', '#/masuk'); draw();
-    });
-    main.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', (e) => {
-      e.preventDefault();
-      forgotUser = ($('[name=username]', main)?.value || forgotUser).trim();
-      forgotStep = b.dataset.step;
-      drawForgot();
-    }));
-
-    const form = $('form', main);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const data = Object.fromEntries(new FormData(form));
-      const formErr = $('[data-error-for=_form]', form);
-      formErr.textContent = '';
-      showFieldError(form, null);
-      if (!/^[A-Za-z0-9_.]{3,20}$/.test((data.username || '').trim())) {
-        showFieldError(form, { message: 'Masukkan username Anda', details: { field: 'username' } });
-        if (!$('[data-error-for=username]', form)) formErr.textContent = 'Masukkan username Anda';
-        return;
-      }
-      const btn = $('button[type=submit]', form);
-      if (isReq) {
-        setBusy(btn, true, 'Mengirim…');
-        try {
-          const res = await api('/auth/forgot', { method: 'POST', body: { username: data.username.trim(), contact: data.contact } });
-          forgotUser = data.username.trim();
-          forgotStep = 'reset';
-          drawForgot();
-          toast(res.message, { timeout: 7000 });
-        } catch (err) { setBusy(btn, false); if (!showFieldError(form, err)) formErr.textContent = err.message; }
-        return;
-      }
-      if ((data.new_password || '').length < 8) { showFieldError(form, { message: 'Password baru minimal 8 karakter', details: { field: 'new_password' } }); return; }
-      if (data.new_password !== data.confirm_password) { showFieldError(form, { message: 'Password baru tidak sama', details: { field: 'confirm_password' } }); return; }
-      setBusy(btn, true, 'Menyimpan…');
-      try {
-        const res = await api('/auth/reset', { method: 'POST', body: { username: data.username.trim(), code: data.code, new_password: data.new_password } });
-        toast('Password berhasil diganti. Selamat datang kembali!');
-        stopCover();
-        onLogin(res.token, res.user);
-      } catch (err) { setBusy(btn, false); if (!showFieldError(form, err)) formErr.textContent = err.message; }
-    });
-  }
-
   draw();
 }

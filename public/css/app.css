@@ -688,23 +688,73 @@ p { margin: 0; }
   .profile-actions { justify-content: center; }
 }
 
-/* ---------- Lupa password & reset ---------- */
-.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.label-row label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
-.small-link { font-size: 12.5px; font-weight: 500; }
-.back-link { display: inline-block; margin-bottom: 6px; }
-.auth-main .back-link + h2 { margin-top: 10px; }
-.seg-block { display: flex; width: 100%; }
-.seg-block button { flex: 1; justify-content: center; }
-.code-input { text-transform: uppercase; letter-spacing: .12em; font-size: 16px; }
-.code-box { margin-top: 12px; padding: 14px; border: 1px dashed var(--pri-line); border-radius: var(--r); background: var(--pri-soft); display: grid; justify-items: center; gap: 4px; }
-.code-box .mono { font-size: 30px; font-weight: 600; letter-spacing: .12em; color: var(--pri-strong); }
-.code-box small { color: var(--ink-2); font-size: 12.5px; }
-.reset-direct { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.reset-direct .field { flex: 0 1 280px; }
-.user-cell { display: flex; align-items: center; gap: 10px; min-width: 180px; }
-.row-actions { text-align: right; white-space: nowrap; }
-.row-actions .btn + .btn { margin-left: 4px; }
+/* ---------- Rusak berulang (riwayat kerusakan per barang) ---------- */
+.chip-recur { background: #f6ecd6; color: #7a5410; }
+a.chip-recur { text-decoration: none; }
+a.chip-recur:hover { background: #efdfba; }
+.recur-sum { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line-soft); font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+.recur-sum .i { margin-top: 2px; flex: none; color: #7a5410; }
+.recur-sum.hot { background: #fbf4e4; border-color: #ead7ab; }
+.recur-tip { color: #7a5410; font-weight: 600; }
+.recur-list { list-style: none; margin: 0; padding: 0; }
+.recur-list li { display: grid; grid-template-columns: 88px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.recur-list li:first-child { border-top: 0; }
+.recur-list li.is-current { background: var(--pri-soft); margin: 0 -8px; padding: 8px; border-radius: var(--r-sm); border-top-color: transparent; }
+.recur-list li.is-current + li { border-top-color: transparent; }
+.recur-date { color: var(--ink-3); font-size: 12.5px; }
+.recur-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.recur-main small { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 12px; }
+.recur-main a.rcode { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- Koreksi data & tenggat konfirmasi ---------- */
+.timeline .dot.dot-edit { border-color: var(--ink-3); background: var(--surface); border-style: dashed; }
+.timeline .t .i { vertical-align: -2px; color: var(--ink-3); }
+.auto-note { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.auto-note .i { margin-top: 2px; flex: none; }
+
+dialog.modal-form { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); }
+dialog.modal-form form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+dialog.modal-form .mhead { display: flex; gap: 12px; align-items: flex-start; padding: 16px 20px 12px; border-bottom: 1px solid var(--line-soft); }
+dialog.modal-form .mhead p { margin-top: 2px; font-size: 12.5px; }
+dialog.modal-form .mhead-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--pri-soft); color: var(--pri); }
+dialog.modal-form .mclose { margin-left: auto; }
+dialog.modal-form .mbody { overflow-y: auto; }
+.efs { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.efs + .efs { padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.efs legend { font-size: 12.5px; font-weight: 600; color: var(--ink-3); padding: 0; margin-bottom: 8px; }
+@media (max-width: 560px) { dialog.modal-form .grid-2 { grid-template-columns: 1fr; } }
+
+/* ---------- Admin · Otomasi ---------- */
+.rule-card { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); margin-bottom: 16px; }
+.rule-main { display: flex; gap: 14px; padding: 18px 20px; }
+.rule-main h2 { font-size: 17px; font-weight: 600; }
+.rule-main p { color: var(--ink-2); margin-top: 6px; max-width: 62ch; }
+.rule-ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--acc-soft); color: var(--acc); }
+.rule-flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.rule-arrow { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 12px; }
+.rule-facts { margin: 0; padding: 18px 20px; border-left: 1px solid var(--line-soft); background: var(--surface-2); display: grid; gap: 12px; align-content: start; }
+.rule-facts dt { font-size: 12px; color: var(--ink-3); }
+.rule-facts dd { margin: 2px 0 0; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rule-facts dd.dd-live { flex-wrap: nowrap; align-items: flex-start; }
+.dd-live .dot-live { margin-top: 6px; }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.dot-live.on { background: #1f9d55; box-shadow: 0 0 0 3px rgba(31, 157, 85, .18); }
+.table small.due { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; font-family: var(--font); }
+.due-soon { color: var(--acc-strong) !important; }
+.due-over { color: var(--acc) !important; font-weight: 600; }
+.auto-grid { margin-top: 16px; align-items: start; }
+.auto-list { list-style: none; margin: 0; padding: 0; }
+.auto-list li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 10px 16px; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.auto-list li:first-child { border-top: 0; }
+.auto-list a, .auto-list li > div { display: flex; flex-direction: column; min-width: 0; color: inherit; text-decoration: none; }
+.auto-list a:hover b { text-decoration: underline; }
+.auto-list small { color: var(--ink-3); font-size: 12px; overflow-wrap: anywhere; }
+.auto-list time { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+@media (max-width: 900px) {
+  .rule-card { grid-template-columns: 1fr; }
+  .rule-facts { border-left: 0; border-top: 1px solid var(--line-soft); }
+  .auto-grid { grid-template-columns: 1fr; }
+}
 
 /* =====================================================================
    Tabel admin

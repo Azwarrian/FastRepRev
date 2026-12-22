@@ -20,7 +20,7 @@ public/                 Frontend statis (disajikan Vercel apa adanya)
   js/components.js      Baris laporan, grup voting, banner renovasi
   js/media-picker.js    Pemilih foto/video: validasi, pratinjau, progres unggah
   js/views/*.js         Halaman: auth, home, report-form, my-reports, detail, account,
-                        admin-queue, admin-stats, admin-renovations, admin-locations
+                        admin-queue, admin-stats, admin-renovations, admin-locations, admin-automation
 api/index.js            Satu fungsi serverless yang menangani seluruh /api/*
 lib/                    Kode backend (tidak menjadi endpoint publik)
   supabase.js           Klien service-role + pemetaan error Postgres
@@ -81,8 +81,6 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/auth/login` | `{username, password}` → `{token, user}` | Publik |
 | GET | `/api/auth/me` | Profil sesi | Login |
 | POST | `/api/auth/password` | `{current_password, new_password}` → `{token, user}` (token lama tidak berlaku lagi) | Login |
-| POST | `/api/auth/forgot` | `{username, contact?}` minta reset password; jawaban selalu sama (tidak membocorkan username) | Publik |
-| POST | `/api/auth/reset` | `{username, code, new_password}` → `{token, user}`; kode 8 karakter dari admin, berlaku 60 menit, maks. 5 kali salah | Publik |
 | PUT | `/api/auth/avatar` | `{path}` hasil unggahan `purpose: "avatar"` (1 gambar, maks. 2 MB) → `{user}`; foto lama dihapus | Login |
 | DELETE | `/api/auth/avatar` | Hapus foto profil → `{user}` | Login |
 | GET | `/api/home` | Ringkasan Beranda: `stats {total, aktif, konfirmasi, selesai, mine_to_confirm, avg_resolve_days}` + `renovations` aktif | Login |
@@ -92,7 +90,8 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/uploads` | `{purpose, files:[{name,type,size}]}` → signed upload URL per file | Login (`perbaikan`: admin) |
 | GET | `/api/reports?scope=feed\|mine\|queue&status=&q=&building_id=&category_id=&urgency=&sort=&page=` | Daftar laporan (tiap item memuat `media_count`, `video_count`, `thumb_url`). Halaman 1 Beranda juga mengembalikan `facets: {total, aktif, konfirmasi, selesai}`, yaitu jumlah per status untuk filter lain yang sama. `sort`: `terbaru`, `terlama`, `dukungan`, `diskusi`, `urgensi` | Login (`queue`: admin) |
 | POST | `/api/reports` | Buat laporan (`room_id`, `asset_id` atau `item_name`+`category_id`, `damaged_on`, `urgency`, `description`, `is_anonymous`, `media:[{path}]`) | Login |
-| GET | `/api/reports/:code` | Detail lengkap + izin tindakan (`can`) | Login |
+| GET | `/api/reports/:code` | Detail lengkap + izin tindakan (`can`), `item_history` (riwayat kerusakan barang yang sama), `auto_close` (tenggat konfirmasi) | Login |
+| PATCH | `/api/reports/:code` | Koreksi data: lokasi/barang, kategori, deskripsi, urgensi, tanggal rusak, anonim (khusus pelapor). Pelapor saat `menunggu`, admin kapan saja; tercatat di riwayat status | Pelapor/Admin |
 | DELETE | `/api/reports/:code` | Hapus (pelapor saat `menunggu`, atau admin) | Pelapor/Admin |
 | POST | `/api/reports/:code/comments` | `{body}` | Login |
 | DELETE | `/api/comments/:id` | Hapus komentar | Penulis/Admin |
@@ -102,10 +101,8 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/reports/:code/complete` | `{note, media:[{path}]}`, minimal 1 bukti | Admin |
 | POST | `/api/reports/:code/reject` | `{reason}` tolak laporan (min. 5 karakter); alasan tampil ke pelapor, voting & penanganan ditutup | Admin |
 | POST | `/api/reports/:code/unreject` | Batalkan penolakan → status `menunggu` | Admin |
-| GET | `/api/admin/password-resets` | Permintaan reset (aktif + 14 hari terakhir) | Admin |
-| POST | `/api/admin/password-resets` | `{username}` buat kode langsung → `{code, expires_at}` (kode hanya tampil sekali) | Admin |
-| POST | `/api/admin/password-resets/:id/code` | Buat / buat ulang kode untuk permintaan | Admin |
-| POST | `/api/admin/password-resets/:id/reject` | Tolak permintaan reset | Admin |
+| GET | `/api/admin/automation` | Aturan otomasi, laporan menunggu konfirmasi + tenggat, riwayat jalan, laporan yang ditutup otomatis | Admin |
+| POST | `/api/admin/automation/run` | Jalankan penutupan otomatis sekarang → `{closed, codes}` | Admin |
 | GET | `/api/admin/stats?year=2026` | Statistik per tahun | Admin |
 | GET/POST | `/api/admin/renovations` | Daftar / buat info renovasi | Admin |
 | PATCH/DELETE | `/api/admin/renovations/:id` | Ubah (termasuk aktif/nonaktif) / hapus | Admin |
@@ -154,7 +151,9 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | `public/js/ui.js` | Templating aman (`html```, semua nilai di-escape), format tanggal/angka, badge status, pill urgensi, `stamp()` (waktu relatif + tanggal lengkap), skeleton, toast, dialog, lightbox |
 | `public/js/components.js` | `reportCard()` (kartu laporan: kepala pelapor berfoto, kotak berjudul Lokasi/Kategori/Tanggal rusak/Penanganan, kotak Deskripsi), `voteGroup()`, `bindPrefetch()`, `renovationBanners()` + `renovationDialog()` |
 | `public/js/drawer.js` | Drawer detail laporan (`<dialog>` modal di sisi kanan) |
-| `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`) |
+| `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`); tombol Edit, riwayat kerusakan barang, tenggat konfirmasi otomatis |
+| `public/js/edit-report.js` | Dialog Edit laporan (ikon pensil) dari kartu dan detail |
+| `public/js/views/admin-automation.js` | Admin · Otomasi: laporan *Perlu konfirmasi* otomatis Selesai setelah 7 hari tanpa respons pelapor |
 | `public/js/views/home.js` | Beranda: ringkasan (angka status = pintasan filter), toolbar filter, feed, muat lebih banyak. Data terakhir & posisi gulir disimpan di memori, jadi kembali ke Beranda tampil seketika lalu diperbarui diam-diam |
 | `public/js/views/account.js` | Profil saya: foto profil (dipotong persegi & diperkecil ke 320 px di browser sebelum diunggah), info akun, ganti password |
 | `public/js/api.js` | Klien API + `prefetch()`: detail laporan diambil saat kursor/jari menyentuh kartu, sehingga drawer terbuka tanpa menunggu |
@@ -272,3 +271,9 @@ Status tampilan yang juga perlu dicek: daftar kosong (filter tanpa hasil), loadi
 - Login memakai username dan password milik aplikasi sendiri (tabel `app_users`), bukan Supabase Auth, supaya akun lama berbasis username tetap berjalan. Belum ada pembatasan percobaan login (rate limit). Untuk produksi, tambahkan proteksi di level Vercel/WAF.
 - File yang sudah terunggah tetapi laporannya batal dikirim akan tertinggal di folder `laporan/<user>/…` di bucket. Hapus berkala bila perlu.
 - Tanggal "hari ini" mengikuti WIB (Asia/Jakarta).
+
+## Otomasi konfirmasi & riwayat kerusakan barang
+
+- **Konfirmasi otomatis.** Fungsi database `fr_auto_close_reports(7)` mengubah laporan *Perlu konfirmasi* menjadi *Selesai* bila pelapor tidak mengonfirmasi / melaporkan ulang dalam 7 hari sejak admin menandai perbaikan selesai. Laporan tetap tersimpan; riwayat status mencatat "Otomatis selesai…" oleh *Sistem*. Dijadwalkan dengan `pg_cron` (job `fastrep-auto-selesai`, tiap jam menit ke-07) di project Supabase staging & production; di Postgres tanpa `pg_cron` jalankan manual dari menu **Otomasi**. Batas hari diatur oleh konstanta `AUTO_CLOSE_DAYS` di `lib/routes/reports.js` dan argumen job cron.
+- **Riwayat kerusakan per barang.** Kolom `v_reports.item_report_count` menghitung laporan (selain yang ditolak) untuk barang yang sama: aset master yang sama, atau nama barang yang sama (tanpa membedakan huruf besar/kecil) di ruangan yang sama. Kartu menampilkan chip *Rusak berulang N×* bila N ≥ 2; detail menampilkan daftar laporannya.
+- **Edit laporan.** Ikon pensil di kartu dan detail. Foto/video bukti tidak bisa diganti lewat edit.

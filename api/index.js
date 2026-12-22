@@ -5,7 +5,6 @@ import * as auth from '../lib/routes/auth.js';
 import * as reports from '../lib/routes/reports.js';
 import * as inter from '../lib/routes/interactions.js';
 import * as admin from '../lib/routes/admin.js';
-import * as resets from '../lib/routes/resets.js';
 import { meta, publicSummary } from '../lib/routes/meta.js';
 
 const routes = [
@@ -33,8 +32,6 @@ const routes = [
   ['POST', '/auth/login', auth.login],
   ['GET', '/auth/me', auth.me],
   ['POST', '/auth/password', auth.changePassword],
-  ['POST', '/auth/forgot', resets.requestReset],
-  ['POST', '/auth/reset', resets.resetPassword],
   ['PUT', '/auth/avatar', auth.setAvatar],
   ['DELETE', '/auth/avatar', auth.deleteAvatar],
   ['GET', '/home', reports.homeSummary],
@@ -48,6 +45,7 @@ const routes = [
   ['GET', '/reports', reports.listReports],
   ['POST', '/reports', reports.createReport],
   ['GET', '/reports/:code', reports.getReport],
+  ['PATCH', '/reports/:code', reports.updateReport],
   ['DELETE', '/reports/:code', reports.deleteReport],
   ['POST', '/reports/:code/comments', inter.addComment],
   ['DELETE', '/comments/:id', inter.deleteComment],
@@ -58,10 +56,8 @@ const routes = [
   ['POST', '/reports/:code/complete', admin.completeReport],
   ['POST', '/reports/:code/reject', admin.rejectReport],
   ['POST', '/reports/:code/unreject', admin.unrejectReport],
-  ['GET', '/admin/password-resets', resets.listResets],
-  ['POST', '/admin/password-resets', resets.createReset],
-  ['POST', '/admin/password-resets/:id/code', resets.issueReset],
-  ['POST', '/admin/password-resets/:id/reject', resets.rejectReset],
+  ['GET', '/admin/automation', admin.automationOverview],
+  ['POST', '/admin/automation/run', admin.runAutomation],
   ['GET', '/admin/stats', admin.stats],
   ['GET', '/admin/renovations', admin.listRenovations],
   ['POST', '/admin/renovations', admin.createRenovation],

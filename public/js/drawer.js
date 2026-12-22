@@ -28,6 +28,9 @@ export function openReportDrawer(ctx, code, { focus = null, onChange, onDeleted 
   d.addEventListener('click', (e) => {
     if (e.target === d) { close(); return; } // klik pada latar (backdrop)
     if (e.target.closest('[data-action=close]')) { close(); return; }
+    // Tautan ke halaman lain di dalam drawer (mis. laporan lain di riwayat barang): tutup drawer dulu
+    const link = e.target.closest('a[href^="#/"]');
+    if (link && !link.matches('[data-action=fullpage]') && !e.ctrlKey && !e.metaKey && !e.shiftKey) { close(); return; }
     const full = e.target.closest('[data-action=fullpage]');
     if (full && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       e.preventDefault();

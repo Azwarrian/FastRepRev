@@ -315,7 +315,8 @@ select
   h.estimated_done_on,
   h.completed_at        as handling_completed_at,
   coalesce(md.videos, 0) as video_count,  -- kolom baru selalu di akhir (syarat create or replace view)
-  u.avatar_url           as reporter_avatar_url
+  u.avatar_url           as reporter_avatar_url,
+  coalesce(ih.n, 0)      as item_report_count  -- berapa kali barang yang sama dilaporkan rusak
 from reports r
 join buildings b   on b.id = r.building_id
 join floors f      on f.id = r.floor_id
@@ -339,7 +340,15 @@ left join lateral (
 ) md on true
 left join lateral (
   select * from handlings where report_id = r.id order by id desc limit 1
-) h on true;
+) h on true
+left join lateral (
+  -- barang yang sama: aset master yang sama, atau (tanpa aset) nama barang sama di ruangan yang sama
+  select count(*) as n from reports x
+  where x.status <> 'ditolak'
+    and ((r.asset_id is not null and x.asset_id = r.asset_id)
+      or (r.asset_id is null and x.asset_id is null and x.room_id = r.room_id
+          and lower(btrim(x.item_name)) = lower(btrim(r.item_name))))
+) ih on true;
 
 -- =====================================================================
 -- Fungsi transaksi (dipanggil backend via supabase.rpc, atomik)
@@ -693,7 +702,8 @@ begin
   values (p_report_id, 'ditolak', 'menunggu', 'Penolakan dibatalkan admin', p_admin_id);
 end $$;
 
--- Permintaan reset password. Kode tidak disimpan, hanya HMAC-nya (code_hash).
+-- password_resets: dari fitur lupa password yang sudah dihapus dari aplikasi (tidak dipakai lagi;
+-- dibiarkan supaya schema tetap cocok dengan database yang sudah berjalan). Kode hanya disimpan sebagai HMAC.
 create table if not exists password_resets (
   id            bigint generated always as identity primary key,
   user_id       bigint not null references app_users(id) on delete cascade,
@@ -730,3 +740,97 @@ begin
 end $$;
 revoke execute on function fr_reject_report(bigint, bigint, text) from public;
 revoke execute on function fr_unreject_report(bigint, bigint) from public;
+
+-- =====================================================================
+-- Otomasi: laporan "perlu_konfirmasi" yang tidak dikonfirmasi pelapor dalam N hari
+-- otomatis menjadi "selesai" (laporan tetap ada, tercatat di riwayat oleh Sistem).
+-- =====================================================================
+create table if not exists automation_runs (
+  id            bigint generated always as identity primary key,
+  ran_at        timestamptz not null default now(),
+  trigger       text not null check (trigger in ('jadwal', 'manual')),
+  actor_id      bigint references app_users(id) on delete set null,
+  closed_count  integer not null default 0,
+  codes         text[] not null default '{}'
+);
+create table if not exists automation_state (
+  id            integer primary key default 1 check (id = 1),
+  last_run_at   timestamptz,
+  last_trigger  text
+);
+alter table automation_runs  enable row level security;
+alter table automation_state enable row level security;
+
+create or replace function fr_auto_close_reports(p_days integer default 7, p_trigger text default 'jadwal', p_actor bigint default null)
+returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare v_rec record; v_codes text[] := '{}';
+begin
+  for v_rec in
+    select r.id, r.code from reports r
+    where r.status = 'perlu_konfirmasi'
+      and coalesce((select max(h.created_at) from status_history h
+                    where h.report_id = r.id and h.to_status = 'perlu_konfirmasi'), r.updated_at)
+          < now() - make_interval(days => p_days)
+    order by r.id
+    for update of r skip locked
+  loop
+    update reports set status = 'selesai', resolved_at = now() where id = v_rec.id;
+    insert into status_history (report_id, from_status, to_status, note, actor_id)
+    values (v_rec.id, 'perlu_konfirmasi', 'selesai',
+            format('Otomatis selesai: pelapor tidak mengonfirmasi dalam %s hari', p_days), null);
+    v_codes := v_codes || v_rec.code;
+  end loop;
+  insert into automation_state (id, last_run_at, last_trigger) values (1, now(), p_trigger)
+  on conflict (id) do update set last_run_at = excluded.last_run_at, last_trigger = excluded.last_trigger;
+  -- Jalankan terjadwal tanpa hasil tidak dicatat supaya riwayat tidak penuh baris kosong
+  if array_length(v_codes, 1) > 0 or p_trigger = 'manual' then
+    insert into automation_runs (trigger, actor_id, closed_count, codes)
+    values (p_trigger, p_actor, coalesce(array_length(v_codes, 1), 0), v_codes);
+  end if;
+  return jsonb_build_object('closed', coalesce(array_length(v_codes, 1), 0), 'codes', to_jsonb(v_codes));
+end $$;
+
+-- Info jadwal pg_cron untuk halaman Otomasi (cron.job tidak terekspos lewat API)
+create or replace function fr_automation_info() returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v jsonb;
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    execute $q$select jsonb_build_object('scheduled', true, 'schedule', schedule, 'active', active)
+               from cron.job where jobname = 'fastrep-auto-selesai'$q$ into v;
+  end if;
+  return coalesce(v, jsonb_build_object('scheduled', false));
+end $$;
+
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on automation_runs, automation_state from %I', r);
+      execute format('revoke execute on function fr_auto_close_reports(integer, text, bigint) from %I', r);
+      execute format('revoke execute on function fr_automation_info() from %I', r);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant all on automation_runs, automation_state to service_role;
+    grant execute on function fr_auto_close_reports(integer, text, bigint) to service_role;
+    grant execute on function fr_automation_info() to service_role;
+  end if;
+end $$;
+revoke execute on function fr_auto_close_reports(integer, text, bigint) from public;
+revoke execute on function fr_automation_info() from public;
+
+-- Jadwal tiap jam (menit ke-7). Di Postgres tanpa pg_cron (mis. lokal) bagian ini dilewati;
+-- otomasi tetap bisa dijalankan manual dari menu Otomasi.
+do $$
+begin
+  begin
+    create extension if not exists pg_cron;
+  exception when others then
+    raise notice 'pg_cron tidak tersedia: %', sqlerrm;
+  end;
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('fastrep-auto-selesai', '7 * * * *', 'select public.fr_auto_close_reports(7, ''jadwal'', null)');
+  end if;
+end $$;

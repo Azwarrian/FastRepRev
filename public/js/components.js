@@ -1,6 +1,7 @@
 // Komponen bersama: kartu laporan, grup voting, banner + dialog renovasi.
 // Semua data dari Supabase dirender lewat html`` (escape otomatis) — tidak ada innerHTML mentah.
 import { api, prefetch } from './api.js';
+import { openEditDialog } from './edit-report.js';
 import {
   VOTES, avatar, fmtDate, handlingSummary, html, icon, locationPath, mount, stamp, statusBadge, toast, toHTML, todayISO, urgencyTag,
 } from './ui.js';
@@ -59,6 +60,7 @@ export function reportCard(r, { extra = '' } = {}) {
         <div class="rcard-tags">
           <span class="rcode num">${r.code}</span>${urgencyTag(r.urgency)}
           ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dibuka ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+          ${r.item_report_count >= 2 ? html`<span class="chip chip-recur" title="Barang yang sama sudah ${r.item_report_count} kali dilaporkan rusak">${icon('layers', 'i-sm')}<span>Rusak berulang <span class="num">${r.item_report_count}×</span></span></span>` : ''}
         </div>
         <h3 class="rcard-title"><a href="#/laporan/${r.code}" data-open="${r.code}">${r.item_name}</a></h3>
         <dl class="rtiles">
@@ -76,6 +78,7 @@ export function reportCard(r, { extra = '' } = {}) {
       <span class="rcard-links">
         <button type="button" class="btn btn-ghost btn-sm" data-open="${r.code}" data-focus="comments" aria-label="${r.comment_count} komentar, buka diskusi">
           ${icon('message', 'i-sm')}<span class="num">${r.comment_count}</span></button>
+        ${r.can_edit ? html`<button type="button" class="btn btn-ghost btn-sm btn-icon" data-edit="${r.code}" aria-label="Edit laporan ${r.code}" title="Edit laporan">${icon('edit', 'i-sm')}</button>` : ''}
         ${extra}
         <button type="button" class="btn btn-sm" data-open="${r.code}">Lihat detail ${icon('chevronRight', 'i-sm')}</button>
       </span>
@@ -102,6 +105,18 @@ export function bindPrefetch(container) {
 }
 
 // Pasang handler voting pada kontainer daftar; perbarui grup tombol tanpa render ulang seluruh daftar
+// Ikon pensil di kartu: buka dialog edit langsung dari data kartu
+export function bindEdit(container, ctx, findReport, onSaved) {
+  container.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-edit]');
+    if (!btn) return;
+    e.preventDefault();
+    const r = findReport(btn.dataset.edit);
+    if (!r) return;
+    if (await openEditDialog(ctx, r, { canAnonymity: r.is_mine })) onSaved?.(r.code);
+  });
+}
+
 export function bindVotes(container, findReport) {
   container.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-vote]');

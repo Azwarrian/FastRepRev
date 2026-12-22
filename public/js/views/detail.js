@@ -2,6 +2,7 @@
 // voting, riwayat status, dan komentar.
 import { api, takePrefetched } from '../api.js';
 import { MediaPicker } from '../media-picker.js';
+import { openEditDialog } from '../edit-report.js';
 import {
   $, $$, DURATION, STATUS, VOTES, avatar, confirmDialog, daysBetween, fmtDate, fmtDateTime, fmtMoney, html, icon,
   lightbox, locationPath, mount, relTime, setBusy, showFieldError, stamp, statusBadge, toast, todayISO, urgencyTag,
@@ -118,7 +119,9 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
     <div class="dhead">
       <div class="top">${statusBadge(r.status)}${urgencyTag(r.urgency, { long: true })}<span class="rcode num">${r.code}</span>
         ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dilaporkan ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+        ${r.item_report_count >= 2 ? html`<a class="chip chip-recur" href="#item-history" data-jump="item-history">${icon('layers', 'i-sm')}<span>Rusak berulang <span class="num">${r.item_report_count}×</span></span></a>` : ''}
         <span style="margin-left:auto;display:flex;gap:6px">
+          ${can.edit ? html`<button class="btn btn-sm btn-ghost" data-action="edit" title="Edit data laporan">${icon('edit', 'i-sm')} Edit</button>` : ''}
           ${can.delete ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete">${icon('trash', 'i-sm')} Hapus</button>` : ''}
         </span></div>
       <h1>${r.item_name}</h1>
@@ -189,30 +192,59 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
   const historySec = html`<section class="panel">
     <div class="panel-head"><h2>Riwayat status</h2></div>
     <div class="panel-body"><ul class="timeline">${[...history].reverse().map((h) => html`<li>
-      <span class="dot st-${h.to_status}"></span>
-      <div><div class="t">${STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.note}</div>` : ''}
+      <span class="dot ${h.kind === 'koreksi' ? 'dot-edit' : `st-${h.to_status}`}"></span>
+      <div><div class="t">${h.kind === 'koreksi' ? html`${icon('edit', 'i-sm')} Data dikoreksi` : STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.kind === 'koreksi' ? h.note.replace(/^Data laporan dikoreksi( oleh admin)?: /, 'Diubah: ') : h.note}</div>` : ''}
         <div class="m">${h.by} · <span class="num">${fmtDateTime(h.created_at)}</span></div></div></li>`)}</ul></div>
   </section>`;
 
   const admin = html`${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}${rejectPanel(can)}`;
-  const top = html`${rejectedBlock(data)}${followupBlock(r, can)}`;
+  const top = html`${rejectedBlock(data)}${followupBlock(r, can, data.auto_close)}`;
+  const itemSec = itemHistorySection(r, data.item_history || []);
   const media2 = mediaSection(media, handlings);
 
   if (opts.compact) {
     // Drawer: satu kolom, aksi yang menunggu pengguna/admin di atas, diskusi di bawah
     mount(page, html`<div class="detail compact">
-      ${head}${top}${media2}${admin}${handlingSec}${voteSec}${historySec}${followupsSec}${commentsSec}
+      ${head}${top}${media2}${admin}${handlingSec}${voteSec}${itemSec}${historySec}${followupsSec}${commentsSec}
     </div>`);
   } else {
     mount(page, html`
       <div class="crumbs"><a href="#/beranda">Beranda</a><span>›</span><span class="mono">${r.code}</span></div>
       <div class="detail">
         <div class="stack">${head}${top}${media2}${handlingSec}${followupsSec}${commentsSec}</div>
-        <aside class="stack">${admin}${voteSec}${historySec}</aside>
+        <aside class="stack">${admin}${voteSec}${itemSec}${historySec}</aside>
       </div>`);
   }
 
   bind(page, ctx, data, reload, opts);
+}
+
+// Riwayat kerusakan barang yang sama (aset master atau nama barang di ruangan yang sama)
+function itemHistorySection(r, items) {
+  const n = items.length;
+  const dates = items.map((x) => x.damaged_on).sort();
+  const span = n >= 2 ? daysBetween(dates[0], dates[n - 1]) : 0;
+  const avg = n >= 2 ? Math.round(span / (n - 1)) : null;
+  const servis = items.filter((x) => x.handling_method === 'SERVIS').length;
+  const beli = items.filter((x) => x.handling_method === 'BELI_BARU').length;
+  return html`<section class="panel" id="item-history">
+    <div class="panel-head"><h2>Riwayat kerusakan barang ini</h2>
+      <span class="sub"><span class="num">${n}</span>× dilaporkan</span></div>
+    <div class="panel-body">
+      ${n < 2 ? html`<p class="muted">Baru kali ini <b>${r.item_name}</b> di ${r.location.room} dilaporkan rusak.</p>` : html`
+        <div class="recur-sum ${n >= 3 ? 'hot' : ''}">
+          ${icon('layers', 'i-sm')}<span><b>${r.item_name}</b> sudah <b class="num">${n}×</b> rusak${avg !== null ? html`, rata-rata tiap <b class="num">${avg}</b> hari` : ''}.
+          ${servis || beli ? html` Ditangani: ${[servis ? `${servis}× servis` : '', beli ? `${beli}× beli baru` : ''].filter(Boolean).join(', ')}.` : ''}
+          ${n >= 3 && servis >= 2 ? html` <span class="recur-tip">Pertimbangkan penggantian unit.</span>` : ''}</span>
+        </div>
+        <ol class="recur-list">${items.map((x) => html`<li class="${x.current ? 'is-current' : ''}">
+          <span class="recur-date num">${fmtDate(x.damaged_on)}</span>
+          <span class="recur-main">${x.current ? html`<span class="rcode num">${x.code}</span> <span class="muted">laporan ini</span>`
+            : html`<a href="#/laporan/${x.code}" class="rcode num">${x.code}</a>`}
+            ${x.handling_method ? html`<small>${icon(x.handling_method === 'SERVIS' ? 'wrench' : 'cart', 'i-sm')}${x.handling_method === 'SERVIS' ? 'Servis' : 'Beli baru'}${x.reopen_count ? ` · dibuka ulang ${x.reopen_count}×` : ''}</small>` : ''}</span>
+          ${statusBadge(x.status)}</li>`)}</ol>`}
+    </div>
+  </section>`;
 }
 
 const REJECT_REASONS = [
@@ -258,16 +290,31 @@ function rejectPanel(can) {
   </section>`;
 }
 
-function followupBlock(r, can) {
+function autoCloseNote(ac) {
+  if (!ac) return '';
+  const left = Math.ceil((new Date(ac.at).getTime() - Date.now()) / 86400000);
+  return html`<p class="auto-note">${icon('clock', 'i-sm')}<span>Bila tidak ada konfirmasi, laporan otomatis berstatus Selesai pada
+    <b class="num">${fmtDateTime(ac.at)}</b>${left > 0 ? html` (<span class="num">${left}</span> hari lagi)` : ' (segera)'}.</span></p>`;
+}
+
+function followupBlock(r, can, autoClose) {
   if (can.confirm) {
     return html`<section class="callout" id="followup">
       <h3>${icon('alert', 'i-sm')} Perbaikan selesai — mohon konfirmasi</h3>
       <p>Admin menandai laporan ini sudah diperbaiki. Periksa bukti perbaikan di bawah, lalu pastikan kondisinya di lokasi.</p>
+      ${autoCloseNote(autoClose)}
       <div class="actions">
         <button class="btn btn-pri" data-action="confirm">${icon('check', 'i-sm')} Konfirmasi selesai</button>
         <button class="btn" data-action="show-reopen">${icon('repeat', 'i-sm')} Laporkan kembali jika masih rusak</button>
       </div>
       ${reopenForm()}
+    </section>`;
+  }
+  if (autoClose) {
+    // Bukan pelapor (mis. admin): info status menunggu konfirmasi + tenggat otomatis
+    return html`<section class="callout callout-muted" id="followup">
+      <h3>${icon('clock', 'i-sm')} Menunggu konfirmasi pelapor</h3>
+      ${autoCloseNote(autoClose)}
     </section>`;
   }
   if (can.reopen) {
@@ -360,7 +407,21 @@ function bind(page, ctx, data, reload, opts = {}) {
       return;
     }
 
+    const jump = e.target.closest('[data-jump]');
+    if (jump) {
+      e.preventDefault();
+      const t = $(`#${jump.dataset.jump}`, page);
+      const scroller = page.closest('.drawer-body');
+      if (t && scroller) scroller.scrollTo({ top: t.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12, behavior: 'smooth' });
+      else t?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
     const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'edit') {
+      if (await openEditDialog(ctx, r, { canAnonymity: data.can.edit_anonymity })) reload();
+      return;
+    }
     if (action === 'show-reopen' || action === 'hide-reopen') {
       const f = $('[data-form=reopen]', page);
       f.hidden = action === 'hide-reopen';
