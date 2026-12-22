@@ -54,6 +54,10 @@ const P = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>',
   arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  zap: '<path d="M13 3 4 14h7l-1 7 9-11h-7z"/>',
+  chevronRight: '<path d="m9 6 6 6-6 6"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 };
 export const icon = (name, cls = '') => raw(`<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`);
 
@@ -105,13 +109,24 @@ export const STATUS = {
 export const URGENCY = { rendah: 'Rendah', sedang: 'Sedang', tinggi: 'Tinggi' };
 export const DURATION = { '1-2_hari': '1–2 hari', '3-7_hari': '3–7 hari', '1-2_minggu': '1–2 minggu', '2-4_minggu': '2–4 minggu', custom: 'Khusus' };
 export const VOTES = [
-  { value: 'segera', label: 'Mohon segera diperbaiki', short: 'Segera' },
-  { value: 'cukup', label: 'Masih cukup berfungsi', short: 'Cukup' },
-  { value: 'baru', label: 'Butuh beli yang baru', short: 'Beli baru' },
+  { value: 'segera', label: 'Mohon segera diperbaiki', short: 'Segera', icon: 'zap' },
+  { value: 'cukup', label: 'Masih cukup berfungsi', short: 'Cukup', icon: 'check' },
+  { value: 'baru', label: 'Butuh beli yang baru', short: 'Beli baru', icon: 'cart' },
 ];
 
 export const statusBadge = (s) => html`<span class="badge st-${s}">${STATUS[s] || s}</span>`;
-export const urgencyTag = (u) => html`<span class="urg urg-${u}" title="Urgensi ${URGENCY[u]}"><span class="bars"><i></i><i></i><i></i></span>${URGENCY[u] || u}</span>`;
+// Urgensi: pill berikon "sinyal" 1–3 batang; tinggi = satu-satunya pill oranye solid di kartu
+export const urgencyTag = (u, { long = false } = {}) => html`<span class="prio prio-${u}" title="Urgensi ${(URGENCY[u] || u).toLowerCase()}">
+  <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>${long ? html`Urgensi ${(URGENCY[u] || u).toLowerCase()}` : html`<span class="sr-only">Urgensi </span>${URGENCY[u] || u}`}</span>`;
+
+// Waktu relatif + tanggal lengkap: "3 hari lalu · 18 Des 2026"
+export function stamp(v) {
+  if (!v) return '';
+  const rel = relTime(v);
+  const full = fmtDateTime(v);
+  const isRelative = /lalu|baru saja/.test(rel);
+  return html`<time class="num" datetime="${v}" title="${full} WIB">${isRelative ? html`${rel}<span class="stamp-full"> · ${fmtDate(v)}</span>` : full}</time>`;
+}
 
 export function locationPath(loc, { strongLast = true } = {}) {
   const parts = [loc.building_code && loc.building_code !== 'LAMA' ? `Gedung ${loc.building_code}` : loc.building, loc.floor, loc.room].filter(Boolean);
@@ -138,6 +153,18 @@ export function handlingSummary(h, status) {
 export const loadingRows = (n = 4) => html`<div class="rlist" aria-busy="true">${Array.from({ length: n }, () => html`
   <div class="skeleton"><div class="sk" style="height:76px"></div><div><div class="sk" style="height:14px;width:40%"></div>
   <div class="sk" style="height:12px;width:70%;margin-top:10px"></div><div class="sk" style="height:12px;width:55%;margin-top:8px"></div></div></div>`)}</div>`;
+// Skeleton berbentuk kartu laporan (Beranda / Laporan Saya)
+export const loadingCards = (n = 4) => html`<div class="rcards" aria-busy="true" aria-label="Memuat laporan">${Array.from({ length: n }, (_, i) => html`
+  <div class="rcard rcard-sk">
+    <div class="rcard-head"><span class="sk" style="width:64px;height:14px"></span><span class="sk" style="width:72px;height:20px;border-radius:999px"></span><span class="sk" style="width:120px;height:14px;margin-left:auto"></span></div>
+    <div class="rcard-body"><div class="rcard-info">
+      <span class="sk" style="width:${[46, 38, 52, 42][i % 4]}%;height:16px"></span>
+      <span class="sk" style="width:58%;height:12px;margin-top:8px"></span>
+      <span class="sk" style="width:84%;height:12px;margin-top:8px"></span>
+      <span class="sk" style="width:36%;height:20px;margin-top:10px"></span></div>
+      ${i % 2 ? '' : html`<span class="sk rcard-media"></span>`}</div>
+    <div class="rcard-actions"><span class="sk" style="width:min(420px,70%);height:36px;border-radius:999px"></span></div>
+  </div>`)}</div>`;
 export const emptyState = (title, text, action = '') => html`<div class="state">${icon('inbox')}<b>${title}</b><span>${text}</span>${action}</div>`;
 export const errorState = (err, retry = true) => html`<div class="state error">${icon('alert')}<b>Gagal memuat data</b><span>${err?.message || 'Periksa koneksi Anda lalu coba lagi.'}</span>
   ${retry ? html`<button class="btn btn-sm" data-action="retry">${icon('refresh', 'i-sm')} Coba lagi</button>` : ''}</div>`;
@@ -148,6 +175,10 @@ export function toast(message, { error = false, timeout = 3600 } = {}) {
   el.className = `toast${error ? ' err' : ''}`;
   el.innerHTML = `${(error ? icon('alert', 'i-sm') : icon('check', 'i-sm'))[RAW]}<span>${esc(message)}</span>`;
   box.appendChild(el);
+  // Wadah toast adalah popover supaya tetap tampil di atas drawer/dialog modal (top layer)
+  if (box.showPopover) {
+    try { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); } catch { /* browser lama */ }
+  }
   setTimeout(() => el.remove(), timeout);
 }
 
@@ -169,16 +200,16 @@ export function confirmDialog({ title, text, ok = 'Ya, lanjutkan', danger = fals
 }
 
 export function lightbox(url, kind) {
-  const el = document.createElement('div');
-  el.className = 'lightbox';
-  el.setAttribute('role', 'dialog');
-  mount(el, html`${kind === 'video' ? html`<video src="${url}" controls autoplay playsinline></video>` : html`<img src="${url}" alt="Bukti kerusakan">`}
-    <button class="btn btn-sm" aria-label="Tutup">${icon('x', 'i-sm')} Tutup</button>`);
-  const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
-  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) close(); });
-  document.addEventListener('keydown', onKey);
-  document.body.appendChild(el);
+  // <dialog> modal supaya bisa tampil di atas drawer detail yang juga modal
+  const d = document.createElement('dialog');
+  d.className = 'lightbox';
+  d.setAttribute('aria-label', kind === 'video' ? 'Pratinjau video' : 'Pratinjau foto');
+  mount(d, html`${kind === 'video' ? html`<video src="${url}" controls autoplay playsinline></video>` : html`<img src="${url}" alt="Foto bukti">`}
+    <button class="btn btn-sm" aria-label="Tutup pratinjau">${icon('x', 'i-sm')} Tutup</button>`);
+  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('button')) d.close(); });
+  d.addEventListener('close', () => d.remove());
+  document.body.appendChild(d);
+  d.showModal();
 }
 
 export function setBusy(btn, busy, label) {

@@ -1,8 +1,9 @@
 // Laporan Saya: laporan milik pengguna, dikelompokkan per status, dengan aksi lanjutan.
 import { api } from '../api.js';
-import { bindVotes, reportRow } from '../components.js';
+import { bindVotes, reportCard } from '../components.js';
+import { openReportDrawer } from '../drawer.js';
 import {
-  $, STATUS, confirmDialog, emptyState, errorState, html, icon, loadingRows, mount, toast,
+  $, STATUS, confirmDialog, emptyState, errorState, html, icon, loadingCards, mount, toast,
 } from '../ui.js';
 
 let tab = '';
@@ -15,13 +16,13 @@ export async function render(page, ctx, _params, alive) {
     </div>
     <div class="status-tabs" role="tablist" id="tabs"></div>
     <div id="callout"></div>
-    <div id="list">${loadingRows(3)}</div>`);
+    <div id="list" class="feed">${loadingCards(3)}</div>`);
 
   let items = [];
   let counts = {};
 
   async function load() {
-    mount($('#list', page), loadingRows(3));
+    mount($('#list', page), loadingCards(3));
     try {
       const res = await api('/reports', { query: { scope: 'mine', status: tab, page_size: 50 } });
       if (!alive()) return;
@@ -29,7 +30,7 @@ export async function render(page, ctx, _params, alive) {
       counts = res.counts;
       draw();
     } catch (err) {
-      mount($('#list', page), html`<div class="rlist">${errorState(err)}</div>`);
+      mount($('#list', page), html`<div class="panel">${errorState(err)}</div>`);
       $('[data-action=retry]', page)?.addEventListener('click', load);
     }
   }
@@ -43,21 +44,21 @@ export async function render(page, ctx, _params, alive) {
     mount($('#callout', page), pending && tab !== 'perlu_konfirmasi' ? html`<div class="callout" style="margin-bottom:14px">
       <h3>${icon('alert', 'i-sm')} ${pending} laporan menunggu konfirmasi Anda</h3>
       <p>Admin sudah mengunggah bukti perbaikan. Periksa hasilnya, lalu konfirmasi selesai atau laporkan kembali bila masih rusak.</p>
-      <div class="actions"><button class="btn btn-acc btn-sm" data-tab="perlu_konfirmasi">Tampilkan</button></div></div>` : '');
+      <div class="actions"><button class="btn btn-acc btn-sm" data-tab="perlu_konfirmasi"><span>Tampilkan <span class="num">${pending}</span> laporan</span></button></div></div>` : '');
 
     const list = $('#list', page);
     if (!items.length) {
-      mount(list, html`<div class="rlist">${tab
+      mount(list, html`<div class="panel">${tab
         ? emptyState(`Tidak ada laporan berstatus “${STATUS[tab]}”`, 'Pilih tab lain untuk melihat laporan Anda.')
         : emptyState('Anda belum pernah melapor', 'Laporan yang Anda kirim akan muncul di sini beserta statusnya.', html`<a class="btn btn-pri btn-sm" href="#/lapor">Lapor fasilitas</a>`)}</div>`);
       return;
     }
-    mount(list, html`<div class="rlist">${items.map((r) => reportRow(r, { extra: actions(r) }))}</div>`);
+    mount(list, html`<div class="rcards">${items.map((r) => reportCard(r, { extra: actions(r) }))}</div>`);
   }
 
   const actions = (r) => {
     if (r.status === 'perlu_konfirmasi') {
-      return html`<a class="btn btn-acc btn-sm" href="#/laporan/${r.code}?aksi=konfirmasi">${icon('check', 'i-sm')} Periksa & konfirmasi</a>`;
+      return html`<button type="button" class="btn btn-acc btn-sm" data-open="${r.code}" data-focus="followup">${icon('check', 'i-sm')} Periksa & konfirmasi</button>`;
     }
     if (r.status === 'menunggu') {
       return html`<button class="btn btn-ghost btn-sm btn-danger" data-delete="${r.code}">${icon('trash', 'i-sm')} Batalkan</button>`;
@@ -65,9 +66,19 @@ export async function render(page, ctx, _params, alive) {
     return '';
   };
 
+  // Setelah ada perubahan di drawer: muat ulang daftar (status & hitungan tab bisa berubah)
+  const openDetail = (code, focus) => openReportDrawer(ctx, code, { focus, onChange: () => load(), onDeleted: () => load() });
+
   page.addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab]');
     if (t) { tab = t.dataset.tab; load(); return; }
+    const open = e.target.closest('[data-open]');
+    if (open) {
+      if (open.tagName === 'A' && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
+      e.preventDefault();
+      openDetail(open.dataset.open, open.dataset.focus || null);
+      return;
+    }
     const d = e.target.closest('[data-delete]');
     if (d) {
       const ok = await confirmDialog({ title: `Batalkan laporan ${d.dataset.delete}?`, text: 'Laporan beserta foto/video buktinya dihapus permanen. Tindakan ini tidak dapat dibatalkan.', ok: 'Hapus laporan', danger: true });

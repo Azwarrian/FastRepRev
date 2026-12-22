@@ -4,19 +4,41 @@ import { api } from '../api.js';
 import { MediaPicker } from '../media-picker.js';
 import {
   $, $$, DURATION, STATUS, VOTES, confirmDialog, daysBetween, fmtDate, fmtDateTime, fmtMoney, html, icon, initials,
-  lightbox, locationPath, mount, relTime, setBusy, showFieldError, statusBadge, toast, todayISO, urgencyTag,
+  lightbox, locationPath, mount, relTime, setBusy, showFieldError, stamp, statusBadge, toast, todayISO, urgencyTag,
 } from '../ui.js';
 
 export async function render(page, ctx, { code }, alive) {
-  const wantConfirm = /aksi=konfirmasi/.test(location.hash);
+  const focus = /aksi=konfirmasi/.test(location.hash) ? 'followup' : null;
+  await renderReport(page, ctx, code, { alive, focus });
+}
+
+// Dipakai halaman detail (#/laporan/FR-xxxx) dan drawer detail di Beranda / Laporan Saya.
+// compact = satu kolom (drawer). onChange dipanggil setelah ada perubahan (vote, komentar, status…),
+// onDeleted setelah laporan dihapus.
+export async function renderReport(container, ctx, code, {
+  alive = () => true, compact = false, focus = null, onChange, onDeleted, onLoaded,
+} = {}) {
+  const c = code.toUpperCase();
+  let first = true;
   const reload = async () => {
-    const data = await api(`/reports/${code.toUpperCase()}`);
+    const data = await api(`/reports/${c}`);
     if (!alive()) return;
-    draw(page, ctx, data, reload);
+    draw(container, ctx, data, reload, { compact, onDeleted });
+    onLoaded?.(data);
+    if (!first) onChange?.(data);
+    first = false;
   };
-  mount(page, html`<div class="panel"><div class="state"><span class="btn btn-ghost"><span class="spin"></span></span>Memuat laporan ${code.toUpperCase()}…</div></div>`);
+  mount(container, html`<div class="panel"><div class="state"><span class="btn btn-ghost"><span class="spin"></span></span>Memuat laporan <span class="num">${c}</span>…</div></div>`);
   await reload();
-  if (wantConfirm) $('#followup', page)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const target = focus && $(`#${focus}`, container);
+  if (target) {
+    // Di drawer: gulir hanya isi drawer (scrollIntoView ikut menggulir halaman di belakangnya)
+    const scroller = container.closest('.drawer-body');
+    if (scroller) {
+      const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
+      scroller.scrollTo({ top, behavior: 'smooth' });
+    } else target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 const gallery = (items, label) => (items.length ? html`<div class="gallery">${items.map((m) => (m.kind === 'video'
@@ -25,7 +47,7 @@ const gallery = (items, label) => (items.length ? html`<div class="gallery">${it
 
 function handlingBlock(h, report, isAdmin) {
   if (!h) {
-    return html`<div class="state" style="padding:20px">${icon('clock')}<b>Belum ada penanganan</b><span>Laporan menunggu ditinjau admin sarpras.</span></div>`;
+    return html`<div class="handling-empty">${icon('clock')}<span><b>Belum ada penanganan.</b> Laporan menunggu ditinjau admin sarpras.</span></div>`;
   }
   const servis = h.method === 'SERVIS';
   const dur = servis ? (h.service_duration === 'custom' ? `${h.service_days} hari` : DURATION[h.service_duration]) : null;
@@ -45,9 +67,10 @@ function handlingBlock(h, report, isAdmin) {
       <div class="muted" style="font-size:12.5px">${active ? (report.status === 'diproses' ? 'Sedang ditangani' : 'Penanganan tercatat') : `Selesai dikerjakan ${fmtDateTime(h.completed_at)}`}</div>
       ${report.status === 'dibuka_ulang' && !active ? html`<span class="chip chip-acc" style="margin-top:6px">${icon('repeat', 'i-sm')}Dilaporkan ulang — menunggu penanganan baru dari admin</span>` : ''}
       <dl class="kv">
-        <div><dt>Mulai</dt><dd>${fmtDate(h.started_on)}</dd></div>
-        <div><dt>${servis ? 'Estimasi selesai servis' : 'Estimasi unit tiba'}</dt><dd>${h.estimated_done_on ? fmtDate(h.estimated_done_on) : '—'}</dd></div>
-        ${isAdmin ? html`<div><dt>Estimasi biaya</dt><dd class="mono">${fmtMoney(h.estimated_cost)}</dd></div><div><dt>Vendor</dt><dd>${h.vendor || '—'}</dd></div>` : ''}
+        <div><dt>Mulai</dt><dd class="num">${fmtDate(h.started_on)}</dd></div>
+        <div><dt>${servis ? 'Estimasi selesai servis' : 'Estimasi unit tiba'}</dt><dd class="num">${h.estimated_done_on ? fmtDate(h.estimated_done_on) : '—'}</dd></div>
+        ${isAdmin ? html`<div><dt>Estimasi biaya <span class="adm-only">admin</span></dt><dd class="num">${h.estimated_cost ? fmtMoney(h.estimated_cost) : 'Tidak dicatat'}</dd></div>
+          <div><dt>Vendor <span class="adm-only">admin</span></dt><dd>${h.vendor || 'Tidak dicatat'}</dd></div>` : ''}
       </dl>
       ${h.note ? html`<p style="margin-top:10px;color:var(--ink-2)">${h.note}</p>` : ''}
       ${progress}
@@ -55,7 +78,31 @@ function handlingBlock(h, report, isAdmin) {
   </div>`;
 }
 
-function draw(pageEl, ctx, data, reload) {
+function mediaSection(media, handlings) {
+  const done = handlings.filter((h) => h.completed_at);
+  const loose = media.perbaikan.filter((m) => !handlings.some((h) => h.id === m.handling_id));
+  const hasAfter = media.perbaikan.length || done.some((h) => h.completion_note);
+  if (!media.laporan.length && !hasAfter) return '';
+  return html`<section class="panel" id="media">
+    <div class="panel-head"><h2>Foto & video</h2><span class="sub">sebelum dan sesudah perbaikan</span></div>
+    <div class="ba">
+      <div class="ba-col">
+        <div class="ba-label">Sebelum <span class="num muted">${media.laporan.length} file</span></div>
+        ${media.laporan.length ? gallery(media.laporan, 'bukti kerusakan') : html`<p class="muted ba-empty">Pelapor tidak melampirkan foto/video.</p>`}
+      </div>
+      <div class="ba-col">
+        <div class="ba-label">Sesudah perbaikan <span class="num muted">${media.perbaikan.length} file</span></div>
+        ${hasAfter ? html`${done.map((h) => html`<div class="ba-item">
+            <div class="ba-note"><span class="num">${fmtDateTime(h.completed_at)}</span>${h.completion_note ? html` — ${h.completion_note}` : ''}</div>
+            ${gallery(media.perbaikan.filter((m) => m.handling_id === h.id), 'bukti perbaikan')}</div>`)}
+          ${gallery(loose, 'bukti perbaikan')}`
+          : html`<p class="muted ba-empty">Belum ada bukti perbaikan dari admin.</p>`}
+      </div>
+    </div>
+  </section>`;
+}
+
+function draw(pageEl, ctx, data, reload, opts = {}) {
   // Wadah baru setiap render supaya listener lama ikut terbuang
   const page = document.createElement('div');
   pageEl.replaceChildren(page);
@@ -65,109 +112,103 @@ function draw(pageEl, ctx, data, reload) {
   const earlier = handlings.slice(0, -1);
   const totalVotes = r.votes.total || 0;
 
-  mount(page, html`
-    <div class="crumbs"><a href="#/beranda">Beranda</a><span>›</span><span class="mono">${r.code}</span></div>
-    <div class="detail">
-      <div class="stack">
-        <article class="panel">
-          <div class="dhead">
-            <div class="top">${statusBadge(r.status)}${urgencyTag(r.urgency)}<span class="rcode">${r.code}</span>
-              ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}dilaporkan ulang ${r.reopen_count}×</span>` : ''}
-              <span style="margin-left:auto;display:flex;gap:6px">
-                ${can.delete ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete">${icon('trash', 'i-sm')} Hapus</button>` : ''}
-              </span></div>
-            <h1>${r.item_name}</h1>
-            ${locationPath(r.location)}
-          </div>
-          <dl class="facts">
-            <div><dt>Pelapor</dt><dd>${r.is_anonymous ? html`${r.reporter_display}${isAdmin ? html` <span class="muted">(${r.reporter_full_name})</span>` : ''}` : r.reporter_display}${r.is_mine ? ' · Anda' : ''}</dd></div>
-            <div><dt>Tgl. kerusakan</dt><dd>${fmtDate(r.damaged_on)}</dd></div>
-            <div><dt>Kategori</dt><dd>${r.category_name}</dd></div>
-            <div><dt>Dilaporkan</dt><dd title="${fmtDateTime(r.created_at)}">${relTime(r.created_at)}</dd></div>
-          </dl>
-          ${r.description ? html`<div class="desc">${r.description}</div>` : ''}
-          ${media.laporan.length ? html`<div class="panel-body" style="border-top:1px solid var(--line-soft)">
-            <div class="label" style="margin-bottom:8px">Bukti kerusakan · ${media.laporan.length} file</div>${gallery(media.laporan, 'bukti kerusakan')}</div>` : ''}
-        </article>
+  const head = html`<article class="panel">
+    <div class="dhead">
+      <div class="top">${statusBadge(r.status)}${urgencyTag(r.urgency, { long: true })}<span class="rcode num">${r.code}</span>
+        ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dilaporkan ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+        <span style="margin-left:auto;display:flex;gap:6px">
+          ${can.delete ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete">${icon('trash', 'i-sm')} Hapus</button>` : ''}
+        </span></div>
+      <h1>${r.item_name}</h1>
+      ${locationPath(r.location)}
+    </div>
+    <dl class="facts">
+      <div><dt>Pelapor</dt><dd>${r.is_anonymous ? html`${r.reporter_display}${isAdmin ? html` <span class="muted">(${r.reporter_full_name})</span>` : ''}` : r.reporter_display}${r.is_mine ? ' · Anda' : ''}</dd></div>
+      <div><dt>Tgl. kerusakan</dt><dd class="num">${fmtDate(r.damaged_on)}</dd></div>
+      <div><dt>Kategori</dt><dd>${r.category_name}</dd></div>
+      <div><dt>Dilaporkan</dt><dd>${stamp(r.created_at)}</dd></div>
+    </dl>
+    ${r.description ? html`<div class="desc">${r.description}</div>` : ''}
+  </article>`;
 
-        ${followupBlock(r, can)}
+  const handlingSec = html`<section class="panel">
+    <div class="panel-head"><h2>Penanganan</h2>${handlings.length > 1 ? html`<span class="sub"><span class="num">${handlings.length}</span> kali ditangani</span>` : ''}</div>
+    <div class="panel-body">${handlingBlock(latest, r, isAdmin)}
+      ${earlier.length ? html`<div class="label" style="margin:16px 0 6px">Penanganan sebelumnya</div>
+        <ul class="timeline">${earlier.map((h) => html`<li><span class="dot st-selesai"></span><div>
+          <div class="t">${h.method === 'SERVIS' ? `Diservis ${h.service_duration === 'custom' ? `${h.service_days} hari` : DURATION[h.service_duration]}` : 'Beli baru'}</div>
+          <div class="m num">${fmtDate(h.started_on)} – ${h.completed_at ? fmtDate(h.completed_at) : '…'}${isAdmin && h.estimated_cost ? ` · ${fmtMoney(h.estimated_cost)}` : ''}${isAdmin && h.vendor ? ` · ${h.vendor}` : ''}</div></div></li>`)}</ul>` : ''}
+    </div>
+  </section>`;
 
-        <section class="panel">
-          <div class="panel-head"><h2>Penanganan</h2>${handlings.length > 1 ? html`<span class="sub">${handlings.length} kali ditangani</span>` : ''}</div>
-          <div class="panel-body">${handlingBlock(latest, r, isAdmin)}
-            ${earlier.length ? html`<div class="label" style="margin:16px 0 6px">Penanganan sebelumnya</div>
-              <ul class="timeline">${earlier.map((h) => html`<li><span class="dot st-selesai"></span><div>
-                <div class="t">${h.method === 'SERVIS' ? `Diservis ${h.service_duration === 'custom' ? `${h.service_days} hari` : DURATION[h.service_duration]}` : 'Beli baru'}</div>
-                <div class="m">${fmtDate(h.started_on)} – ${h.completed_at ? fmtDate(h.completed_at) : '…'}${isAdmin && h.estimated_cost ? ` · ${fmtMoney(h.estimated_cost)}` : ''}${isAdmin && h.vendor ? ` · ${h.vendor}` : ''}</div></div></li>`)}</ul>` : ''}
-          </div>
-        </section>
+  const followupsSec = followups.length ? html`<section class="panel">
+    <div class="panel-head"><h2>Tindak lanjut pelapor</h2></div>
+    <div class="panel-body"><ul class="timeline">${followups.map((f) => html`<li>
+      <span class="dot ${f.action === 'konfirmasi' ? 'st-selesai' : 'st-dibuka_ulang'}"></span>
+      <div><div class="t">${f.action === 'konfirmasi' ? 'Konfirmasi selesai' : 'Dilaporkan kembali — masih rusak'}</div>
+        ${f.note ? html`<div class="n">${f.note}</div>` : ''}<div class="m">${f.by} · <span class="num">${fmtDateTime(f.created_at)}</span></div>
+        ${f.action === 'laporkan_ulang' ? html`<div style="margin-top:8px">${gallery(media.laporan_ulang.filter((m) => m.followup_id === f.id), 'laporan ulang')}</div>` : ''}
+      </div></li>`)}</ul></div></section>` : '';
 
-        ${media.perbaikan.length || handlings.some((h) => h.completion_note) ? html`<section class="panel">
-          <div class="panel-head"><h2>Bukti perbaikan</h2><span class="sub">diunggah admin</span></div>
-          <div class="panel-body">
-            ${handlings.filter((h) => h.completed_at).map((h) => html`<div style="margin-bottom:12px">
-              <div class="muted" style="font-size:12.5px;margin-bottom:6px">${fmtDateTime(h.completed_at)}${h.completion_note ? html` — <span style="color:var(--ink-2)">${h.completion_note}</span>` : ''}</div>
-              ${gallery(media.perbaikan.filter((m) => m.handling_id === h.id), 'bukti perbaikan')}</div>`)}
-            ${gallery(media.perbaikan.filter((m) => !handlings.some((h) => h.id === m.handling_id)), 'bukti perbaikan')}
-          </div></section>` : ''}
+  const commentsSec = html`<section class="panel" id="comments">
+    <div class="panel-head"><h2>Komentar</h2><span class="sub"><span class="num">${comments.length}</span> komentar</span></div>
+    <div class="panel-body">
+      ${comments.length ? html`<ul class="comments">${comments.map((c) => html`<li class="comment">
+        <span class="avatar ${c.is_admin ? 'adm' : ''} ${c.is_reporter && r.is_anonymous && !c.by.startsWith('Anda') && !isAdmin ? 'anon' : ''}">${c.is_reporter && r.is_anonymous && !isAdmin && !c.by.startsWith('Anda') ? '?' : initials(c.by)}</span>
+        <div><div class="who-line"><b>${c.by}</b><time class="num" datetime="${c.created_at}" title="${fmtDateTime(c.created_at)}">${relTime(c.created_at)}</time>
+          ${c.can_delete ? html`<button class="del" data-del-comment="${c.id}">Hapus</button>` : ''}</div>
+          <div class="body">${c.body}</div></div></li>`)}</ul>`
+        : html`<p class="muted">Belum ada komentar. Tambahkan info yang membantu, misalnya sejak kapan rusak atau dampaknya.</p>`}
+      <form class="comment-form" data-form="comment" novalidate>
+        <label class="sr-only" for="c-body">Tulis komentar</label>
+        <textarea class="textarea" id="c-body" name="body" maxlength="500" rows="3" placeholder="Tulis komentar…" style="min-height:72px"></textarea>
+        <div class="row"><span class="error-text" data-error-for="body"></span><button class="btn btn-pri btn-sm" type="submit">${icon('message', 'i-sm')} Kirim komentar</button></div>
+      </form>
+    </div>
+  </section>`;
 
-        ${followups.length ? html`<section class="panel">
-          <div class="panel-head"><h2>Tindak lanjut pelapor</h2></div>
-          <div class="panel-body"><ul class="timeline">${followups.map((f) => html`<li>
-            <span class="dot ${f.action === 'konfirmasi' ? 'st-selesai' : 'st-dibuka_ulang'}"></span>
-            <div><div class="t">${f.action === 'konfirmasi' ? 'Konfirmasi selesai' : 'Dilaporkan kembali — masih rusak'}</div>
-              ${f.note ? html`<div class="n">${f.note}</div>` : ''}<div class="m">${f.by} · ${fmtDateTime(f.created_at)}</div>
-              ${f.action === 'laporkan_ulang' ? html`<div style="margin-top:8px">${gallery(media.laporan_ulang.filter((m) => m.followup_id === f.id), 'laporan ulang')}</div>` : ''}
-            </div></li>`)}</ul></div></section>` : ''}
+  const voteSec = html`<section class="panel vote-panel">
+    <div class="panel-head"><h2>Voting prioritas</h2><span class="sub"><span class="num">${totalVotes}</span> suara</span></div>
+    <div class="panel-body">
+      ${VOTES.map((o) => {
+        const n = r.votes[o.value] || 0;
+        const pct = totalVotes ? Math.round((n / totalVotes) * 100) : 0;
+        const mine = r.votes.mine === o.value;
+        return html`<button class="opt" data-vote="${o.value}" aria-pressed="${String(mine)}" ${can.vote ? '' : html`disabled`}>
+          <b>${icon(o.icon, 'i-sm')}${o.label}</b><span class="c num">${n} <span class="muted" style="font-weight:500">· ${pct}%</span></span>
+          <span class="meter"><i style="width:${pct}%"></i></span>${mine ? html`<span class="mine">Pilihan Anda · klik untuk batal</span>` : ''}</button>`;
+      })}
+      <p class="vote-note">${can.vote ? 'Satu suara per pengguna. Pilih opsi lain untuk mengganti, klik pilihan Anda untuk membatalkan.'
+        : r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
+    </div>
+  </section>`;
 
-        <section class="panel" id="comments">
-          <div class="panel-head"><h2>Komentar</h2><span class="sub">${comments.length} komentar</span></div>
-          <div class="panel-body">
-            ${comments.length ? html`<ul class="comments">${comments.map((c) => html`<li class="comment">
-              <span class="avatar ${c.is_admin ? 'adm' : ''} ${c.is_reporter && r.is_anonymous && !c.by.startsWith('Anda') && !isAdmin ? 'anon' : ''}">${c.is_reporter && r.is_anonymous && !isAdmin && !c.by.startsWith('Anda') ? '?' : initials(c.by)}</span>
-              <div><div class="who-line"><b>${c.by}</b><time datetime="${c.created_at}" title="${fmtDateTime(c.created_at)}">${relTime(c.created_at)}</time>
-                ${c.can_delete ? html`<button class="del" data-del-comment="${c.id}">Hapus</button>` : ''}</div>
-                <div class="body">${c.body}</div></div></li>`)}</ul>`
-              : html`<p class="muted">Belum ada komentar. Tambahkan info yang membantu, misalnya sejak kapan rusak atau dampaknya.</p>`}
-            <form class="comment-form" data-form="comment" novalidate>
-              <label class="sr-only" for="c-body">Tulis komentar</label>
-              <textarea class="textarea" id="c-body" name="body" maxlength="500" rows="3" placeholder="Tulis komentar…" style="min-height:72px"></textarea>
-              <div class="row"><span class="error-text" data-error-for="body"></span><button class="btn btn-pri btn-sm" type="submit">${icon('message', 'i-sm')} Kirim komentar</button></div>
-            </form>
-          </div>
-        </section>
-      </div>
+  const historySec = html`<section class="panel">
+    <div class="panel-head"><h2>Riwayat status</h2></div>
+    <div class="panel-body"><ul class="timeline">${[...history].reverse().map((h) => html`<li>
+      <span class="dot st-${h.to_status}"></span>
+      <div><div class="t">${STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.note}</div>` : ''}
+        <div class="m">${h.by} · <span class="num">${fmtDateTime(h.created_at)}</span></div></div></li>`)}</ul></div>
+  </section>`;
 
-      <aside class="stack">
-        ${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}
+  const admin = isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : '';
+  const media2 = mediaSection(media, handlings);
 
-        <section class="panel vote-panel">
-          <div class="panel-head"><h2>Voting prioritas</h2><span class="sub">${totalVotes} suara</span></div>
-          <div class="panel-body">
-            ${VOTES.map((o) => {
-              const n = r.votes[o.value] || 0;
-              const pct = totalVotes ? Math.round((n / totalVotes) * 100) : 0;
-              const mine = r.votes.mine === o.value;
-              return html`<button class="opt" data-vote="${o.value}" aria-pressed="${String(mine)}" ${can.vote ? '' : html`disabled`}>
-                <b>${o.label}</b><span class="c">${n} <span class="muted" style="font-weight:500">· ${pct}%</span></span>
-                <span class="meter"><i style="width:${pct}%"></i></span>${mine ? html`<span class="mine">Pilihan Anda · klik untuk batal</span>` : ''}</button>`;
-            })}
-            <p class="vote-note">${can.vote ? 'Satu suara per pengguna. Pilih opsi lain untuk mengganti, klik pilihan Anda untuk membatalkan.'
-              : r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head"><h2>Riwayat status</h2></div>
-          <div class="panel-body"><ul class="timeline">${[...history].reverse().map((h) => html`<li>
-            <span class="dot st-${h.to_status}"></span>
-            <div><div class="t">${STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.note}</div>` : ''}
-              <div class="m">${h.by} · ${fmtDateTime(h.created_at)}</div></div></li>`)}</ul></div>
-        </section>
-      </aside>
+  if (opts.compact) {
+    // Drawer: satu kolom, aksi yang menunggu pengguna/admin di atas, diskusi di bawah
+    mount(page, html`<div class="detail compact">
+      ${head}${followupBlock(r, can)}${media2}${admin}${handlingSec}${voteSec}${historySec}${followupsSec}${commentsSec}
     </div>`);
+  } else {
+    mount(page, html`
+      <div class="crumbs"><a href="#/beranda">Beranda</a><span>›</span><span class="mono">${r.code}</span></div>
+      <div class="detail">
+        <div class="stack">${head}${followupBlock(r, can)}${media2}${handlingSec}${followupsSec}${commentsSec}</div>
+        <aside class="stack">${admin}${voteSec}${historySec}</aside>
+      </div>`);
+  }
 
-  bind(page, ctx, data, reload);
+  bind(page, ctx, data, reload, opts);
 }
 
 function followupBlock(r, can) {
@@ -246,7 +287,7 @@ function adminPanel(r, latest, can) {
   </section>`;
 }
 
-function bind(page, ctx, data, reload) {
+function bind(page, ctx, data, reload, opts = {}) {
   const { report: r } = data;
   const pickers = {};
   $$('[data-picker]', page).forEach((el) => {
@@ -294,7 +335,9 @@ function bind(page, ctx, data, reload) {
       try {
         await api(`/reports/${r.code}`, { method: 'DELETE' });
         toast(`Laporan ${r.code} dihapus`);
-        ctx.go(ctx.isAdmin ? '/admin' : '/laporan-saya');
+        ctx.refreshBadges();
+        if (opts.onDeleted) opts.onDeleted(r.code);
+        else ctx.go(ctx.isAdmin ? '/admin' : '/laporan-saya');
       } catch (err) { toast(err.message, { error: true }); }
     }
     const del = e.target.closest('[data-del-comment]');
@@ -316,7 +359,7 @@ function bind(page, ctx, data, reload) {
     try {
       await api(`/reports/${r.code}/comments`, { method: 'POST', body: { body } });
       await reload();
-      $('#comments', page)?.scrollIntoView({ block: 'end' });
+      toast('Komentar terkirim');
     } catch (err) { setBusy(btn, false); showFieldError(form, err) || toast(err.message, { error: true }); }
   });
 

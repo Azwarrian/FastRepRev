@@ -309,7 +309,8 @@ select
   h.service_days,
   h.started_on          as handling_started_on,
   h.estimated_done_on,
-  h.completed_at        as handling_completed_at
+  h.completed_at        as handling_completed_at,
+  coalesce(md.videos, 0) as video_count   -- kolom baru selalu di akhir (syarat create or replace view)
 from reports r
 join buildings b   on b.id = r.building_id
 join floors f      on f.id = r.floor_id
@@ -326,6 +327,7 @@ left join lateral (
 left join lateral (select count(*) as n from comments where report_id = r.id) cm on true
 left join lateral (
   select count(*) as n,
+         count(*) filter (where kind = 'video') as videos,
          (array_agg(public_url order by (kind = 'image') desc, id))[1] as thumb_url,
          (array_agg(kind order by (kind = 'image') desc, id))[1]       as thumb_kind
   from report_media where report_id = r.id and purpose = 'laporan'

@@ -1,67 +1,90 @@
-// Komponen bersama: baris laporan, grup voting, banner renovasi.
+// Komponen bersama: kartu laporan, grup voting, banner + dialog renovasi.
+// Semua data dari Supabase dirender lewat html`` (escape otomatis) — tidak ada innerHTML mentah.
 import { api } from './api.js';
 import {
-  VOTES, fmtDate, handlingSummary, html, icon, locationPath, relTime, statusBadge, toast, toHTML, urgencyTag,
+  VOTES, fmtDate, handlingSummary, html, icon, locationPath, mount, stamp, statusBadge, toast, toHTML, todayISO, urgencyTag,
 } from './ui.js';
 
-const CAT_GLYPH = {
-  listrik: 'alert', ac: 'layers', furnitur: 'building', elektronik: 'image', sanitasi: 'map', bangunan: 'building', mekanikal: 'layers', lainnya: 'wrench',
-};
-
-export function thumb(r) {
-  if (r.thumb_url && r.thumb_kind === 'image') {
-    return html`<div class="thumb"><img src="${r.thumb_url}" alt="" loading="lazy">${r.media_count > 1 ? html`<span class="tag">+${r.media_count - 1}</span>` : ''}</div>`;
-  }
-  if (r.thumb_url && r.thumb_kind === 'video') {
-    return html`<div class="thumb"><video src="${r.thumb_url}#t=0.5" muted playsinline preload="metadata"></video><span class="tag">${icon('video', 'i-sm')}video</span></div>`;
-  }
-  return html`<div class="thumb"><span class="glyph">${icon(CAT_GLYPH[r.category_code] || 'wrench')}<span>${r.category_name}</span></span></div>`;
-}
-
-export function voteGroup(r, { disabledReason } = {}) {
+// ---------- Voting: tombol pill tersegmentasi ----------
+export function voteGroup(r) {
   const v = r.votes || {};
   const disabled = r.is_mine || r.status === 'selesai';
-  const reason = disabledReason || (r.is_mine ? 'Laporan Anda sendiri' : r.status === 'selesai' ? 'Voting ditutup — laporan selesai' : '');
-  return html`<div class="vote" role="group" aria-label="Voting prioritas" data-vote-group="${r.code}" title="${reason}">
-    ${VOTES.map((o) => html`<button type="button" data-vote="${o.value}" aria-pressed="${String(v.mine === o.value)}" ${disabled ? html`disabled` : ''}
-      title="${o.label}${v.mine === o.value ? ' — klik lagi untuk membatalkan' : ''}"><span class="full">${o.label}</span><span class="short">${o.short}</span><span class="c">${v[o.value] || 0}</span></button>`)}
+  const reason = r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri' : r.status === 'selesai' ? 'Voting ditutup karena laporan sudah selesai' : '';
+  return html`<div class="vote" role="group" aria-label="Voting prioritas ${r.code}" data-vote-group="${r.code}" ${reason ? html`title="${reason}"` : ''}>
+    ${VOTES.map((o) => {
+      const n = v[o.value] || 0;
+      const on = v.mine === o.value;
+      return html`<button type="button" class="vote-btn" data-vote="${o.value}" aria-pressed="${String(on)}" ${disabled ? html`disabled` : ''}
+        aria-label="${o.label}: ${n} suara${on ? ', pilihan Anda' : ''}" title="${on ? `${o.label} — klik lagi untuk membatalkan` : reason || o.label}">
+        ${icon(o.icon, 'i-sm')}<span class="lbl">${o.label}</span><span class="lbl-s">${o.short}</span><span class="n num">${n}</span></button>`;
+    })}
   </div>`;
 }
 
-export function reportRow(r, { extra = '' } = {}) {
+// ---------- Pratinjau media (rasio tetap 4:3) ----------
+function mediaPreview(r) {
+  if (!r.thumb_url) return '';
+  const videos = r.video_count || 0;
+  const photos = Math.max(0, (r.media_count || 0) - videos);
+  const parts = [photos ? `${photos} foto` : '', videos ? `${videos} video` : ''].filter(Boolean).join(' · ');
+  return html`<div class="rcard-media">
+    ${r.thumb_kind === 'video'
+      ? html`<video src="${r.thumb_url}#t=0.5" muted playsinline preload="metadata" aria-hidden="true"></video>`
+      : html`<img src="${r.thumb_url}" alt="" loading="lazy" decoding="async">`}
+    <span class="media-count num">${icon(videos && !photos ? 'video' : 'image', 'i-sm')}${parts}</span>
+  </div>`;
+}
+
+// ---------- Kartu laporan ----------
+// Header: kode · urgensi · status + waktu.  Body: judul, lokasi, ringkasan, chip metadata, media.
+// Aksi: voting (sekunder) · komentar · Lihat detail (tersier) · aksi khusus (extra).
+export function reportCard(r, { extra = '' } = {}) {
   const hs = handlingSummary(r.handling, r.status);
-  return html`<article class="ritem" data-code="${r.code}">
-    ${thumb(r)}
-    <div class="rmain">
-      <div class="rhead"><span class="rcode">${r.code}</span>${urgencyTag(r.urgency)}${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}dibuka ulang ${r.reopen_count}×</span>` : ''}</div>
-      <a class="rtitle" href="#/laporan/${r.code}">${r.item_name}</a>
-      ${locationPath(r.location)}
-      <div class="rmeta">
-        <span>${icon('calendar', 'i-sm')}${fmtDate(r.damaged_on)}</span>
-        <span>${r.category_name}</span>
-        <span>${r.is_anonymous ? html`${icon('eyeoff', 'i-sm')}Anonim` : html`${icon('user', 'i-sm')}${r.reporter_display}`}${r.is_mine ? ' (Anda)' : ''}</span>
-        ${hs ? html`<span class="service ${hs.late ? 'late' : ''}">${icon(hs.method === 'beli' ? 'cart' : 'wrench', 'i-sm')}${hs.text}</span>` : ''}
+  const desc = (r.description || '').trim();
+  return html`<article class="rcard" data-code="${r.code}">
+    <header class="rcard-head">
+      <span class="rcode num">${r.code}</span>
+      ${urgencyTag(r.urgency)}
+      ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dibuka ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+      <span class="rcard-when">${statusBadge(r.status)}${stamp(r.created_at)}</span>
+    </header>
+    <div class="rcard-body">
+      <div class="rcard-info">
+        <h3 class="rcard-title"><a href="#/laporan/${r.code}" data-open="${r.code}">${r.item_name}</a></h3>
+        ${locationPath(r.location)}
+        ${desc ? html`<p class="rcard-desc">${desc}</p>` : ''}
+        <ul class="rcard-meta" aria-label="Info laporan">
+          <li class="chip">${icon('layers', 'i-sm')}${r.category_name}</li>
+          <li class="chip">${r.is_anonymous ? html`${icon('eyeoff', 'i-sm')}<span>Anonim${r.is_mine ? ' · Anda' : ''}</span>` : html`${icon('user', 'i-sm')}<span>${r.reporter_display}${r.is_mine ? ' · Anda' : ''}</span>`}</li>
+          <li class="chip">${icon('calendar', 'i-sm')}<span>Rusak <span class="num">${fmtDate(r.damaged_on, { year: false })}</span></span></li>
+          ${hs ? html`<li class="chip ${hs.late ? 'chip-acc' : 'chip-pri'}">${icon(hs.method === 'beli' ? 'cart' : 'wrench', 'i-sm')}${hs.text}</li>` : ''}
+        </ul>
       </div>
-      <div class="rfoot">
-        ${voteGroup(r)}
-        <span class="talk">${icon('message', 'i-sm')}${r.comment_count} komentar</span>
-        ${extra}
-      </div>
+      ${mediaPreview(r)}
     </div>
-    <div class="raside">${statusBadge(r.status)}<span class="muted" style="font-size:12px" title="${r.created_at}">${relTime(r.created_at)}</span></div>
+    <footer class="rcard-actions">
+      ${voteGroup(r)}
+      <span class="rcard-links">
+        <button type="button" class="btn btn-ghost btn-sm" data-open="${r.code}" data-focus="comments" aria-label="${r.comment_count} komentar, buka diskusi">
+          ${icon('message', 'i-sm')}<span class="num">${r.comment_count}</span></button>
+        ${extra}
+        <button type="button" class="btn btn-sm" data-open="${r.code}">Lihat detail ${icon('chevronRight', 'i-sm')}</button>
+      </span>
+    </footer>
   </article>`;
 }
 
-// Pasang handler voting pada kontainer daftar; perbarui tombol tanpa render ulang seluruh daftar
+// Pasang handler voting pada kontainer daftar; perbarui grup tombol tanpa render ulang seluruh daftar
 export function bindVotes(container, findReport) {
   container.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-vote]');
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || !btn.closest('[data-vote-group]')) return;
     const group = btn.closest('[data-vote-group]');
     const r = findReport(group.dataset.voteGroup);
     if (!r) return;
     const option = r.votes.mine === btn.dataset.vote ? null : btn.dataset.vote;
     group.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    group.setAttribute('aria-busy', 'true');
     try {
       const { votes } = await api(`/reports/${r.code}/vote`, { method: 'PUT', body: { option } });
       r.votes = votes;
@@ -69,25 +92,76 @@ export function bindVotes(container, findReport) {
       toast(option ? `Suara tercatat: ${VOTES.find((o) => o.value === option).label}` : 'Suara dibatalkan');
     } catch (err) {
       toast(err.message, { error: true });
+      group.removeAttribute('aria-busy');
       group.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     }
   });
 }
 
+// ---------- Renovasi ----------
+const daysLeft = (end) => (end ? Math.round((new Date(`${end}T00:00:00Z`) - new Date(`${todayISO()}T00:00:00Z`)) / 86400000) : null);
+const renoRange = (x) => `${fmtDate(x.starts_on, { year: false })} – ${x.ends_on ? fmtDate(x.ends_on) : 'belum ditentukan'}`;
+const renoPhase = (x) => {
+  const upcoming = x.starts_on > todayISO();
+  if (upcoming) {
+    const d = daysLeft(x.starts_on);
+    return { upcoming, label: 'Terjadwal', note: d === 1 ? 'mulai besok' : `mulai ${d} hari lagi` };
+  }
+  const d = daysLeft(x.ends_on);
+  return { upcoming, label: 'Sedang renovasi', note: d === null ? 'berlangsung' : d === 0 ? 'berakhir hari ini' : `sisa ${d} hari` };
+};
+const renoPlace = (x) => [x.buildings?.name, x.location_note].filter(Boolean).join(' · ');
+
 export function renovationBanners(items) {
   if (!items?.length) return '';
-  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
   return html`<section class="renos" aria-label="Info renovasi">${items.map((x) => {
-    const upcoming = x.starts_on > today;
-    return html`<div class="reno ${x.level}">
-      <span class="ic">${icon(x.level === 'penting' ? 'alert' : 'megaphone')}</span>
-      <div>
-        <div class="kicker">${upcoming ? 'Renovasi terjadwal' : 'Sedang renovasi'}${x.level === 'penting' ? ' · penting' : ''}</div>
-        <h3>${x.title}</h3>
-        ${x.buildings || x.location_note ? html`<div class="loc" style="margin-top:2px">${icon('map', 'i-sm')}${[x.buildings?.name, x.location_note].filter(Boolean).join(' · ')}</div>` : ''}
-        ${x.body ? html`<p>${x.body}</p>` : ''}
+    const ph = renoPhase(x);
+    return html`<article class="reno ${x.level === 'penting' ? 'penting' : ''}">
+      <span class="reno-ic" aria-hidden="true">${icon(x.level === 'penting' ? 'alert' : 'megaphone')}</span>
+      <div class="reno-main">
+        <div class="reno-top">
+          <span class="reno-tag">${ph.label}</span>${x.level === 'penting' ? html`<span class="reno-tag imp">Penting</span>` : ''}
+          <h3>${x.title}</h3>
+        </div>
+        ${renoPlace(x) ? html`<p class="reno-place">${icon('map', 'i-sm')}${renoPlace(x)}</p>` : ''}
+        ${x.body ? html`<p class="reno-desc">${x.body}</p>` : ''}
       </div>
-      <div class="when"><b>${upcoming ? 'Mulai' : 'Berlangsung'}</b>${fmtDate(x.starts_on, { year: false })} – ${x.ends_on ? fmtDate(x.ends_on, { year: false }) : 'selesai'}</div>
-    </div>`;
+      <div class="reno-when"><span class="num">${renoRange(x)}</span><small>${ph.note}</small></div>
+      ${x.id ? html`<button type="button" class="btn btn-sm" data-reno="${x.id}">Detail renovasi</button>` : ''}
+    </article>`;
   })}</section>`;
+}
+
+// Dialog detail renovasi. onFilterBuilding(id) dipanggil bila pengguna ingin melihat laporan di gedung itu.
+export function renovationDialog(x, { onFilterBuilding } = {}) {
+  const ph = renoPhase(x);
+  const d = document.createElement('dialog');
+  d.className = 'modal modal-wide';
+  d.setAttribute('aria-labelledby', 'reno-dlg-title');
+  mount(d, html`<div class="mbody">
+      <div class="reno-top" style="margin-bottom:6px"><span class="reno-tag">${ph.label}</span>${x.level === 'penting' ? html`<span class="reno-tag imp">Penting</span>` : ''}</div>
+      <h3 id="reno-dlg-title">${x.title}</h3>
+      <dl class="kv" style="margin-top:12px">
+        <div><dt>Mulai</dt><dd class="num">${fmtDate(x.starts_on)}</dd></div>
+        <div><dt>Selesai</dt><dd class="num">${x.ends_on ? fmtDate(x.ends_on) : 'Belum ditentukan'}</dd></div>
+        <div><dt>Status</dt><dd>${ph.note}</dd></div>
+        <div style="grid-column:1 / -1"><dt>Lokasi</dt><dd>${renoPlace(x) || '—'}</dd></div>
+      </dl>
+      ${x.body ? html`<p class="reno-full">${x.body}</p>` : ''}
+    </div>
+    <div class="mfoot">
+      <button class="btn" value="close">Tutup</button>
+      ${x.building_id && onFilterBuilding ? html`<button class="btn btn-pri" value="filter">${icon('search', 'i-sm')} Lihat laporan di ${x.buildings?.name || 'gedung ini'}</button>` : ''}
+    </div>`);
+  d.addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.value;
+    if (v) d.close(v);
+    else if (e.target === d) d.close('close');
+  });
+  d.addEventListener('close', () => {
+    if (d.returnValue === 'filter') onFilterBuilding?.(x.building_id);
+    d.remove();
+  });
+  document.body.appendChild(d);
+  d.showModal();
 }

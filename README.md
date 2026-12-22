@@ -84,7 +84,7 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | GET | `/api/meta` | Kategori, pohon lokasi, opsi voting, durasi servis, aturan media | Login |
 | GET | `/api/renovations` | Banner renovasi yang aktif (untuk Beranda) | Login |
 | POST | `/api/uploads` | `{purpose, files:[{name,type,size}]}` → signed upload URL per file | Login (`perbaikan`: admin) |
-| GET | `/api/reports?scope=feed\|mine\|queue&status=&q=&building_id=&category_id=&urgency=&sort=&page=` | Daftar laporan | Login (`queue`: admin) |
+| GET | `/api/reports?scope=feed\|mine\|queue&status=&q=&building_id=&category_id=&urgency=&sort=&page=` | Daftar laporan (tiap item memuat `media_count`, `video_count`, `thumb_url`). Halaman 1 Beranda juga mengembalikan `facets: {total, aktif, konfirmasi, selesai}`, yaitu jumlah per status untuk filter lain yang sama. `sort`: `terbaru`, `terlama`, `dukungan`, `diskusi`, `urgensi` | Login (`queue`: admin) |
 | POST | `/api/reports` | Buat laporan (`room_id`, `asset_id` atau `item_name`+`category_id`, `damaged_on`, `urgency`, `description`, `is_anonymous`, `media:[{path}]`) | Login |
 | GET | `/api/reports/:code` | Detail lengkap + izin tindakan (`can`) | Login |
 | DELETE | `/api/reports/:code` | Hapus (pelapor saat `menunggu`, atau admin) | Pelapor/Admin |
@@ -132,6 +132,21 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | `APP_JWT_SECRET` | Ya | String acak minimal 32 karakter untuk menandatangani token login. Buat dengan `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `SUPABASE_BUCKET` | Tidak | Default `fastrep-media` |
 | `APP_ENV` | Disarankan | `production` atau `staging`. Ditampilkan di `/api/health` untuk memastikan situs terhubung ke database yang benar. |
+
+---
+
+## Struktur tampilan (frontend)
+
+| Berkas | Isi |
+|---|---|
+| `public/js/ui.js` | Templating aman (`html```, semua nilai di-escape), format tanggal/angka, badge status, pill urgensi, `stamp()` (waktu relatif + tanggal lengkap), skeleton, toast, dialog, lightbox |
+| `public/js/components.js` | `reportCard()` (kartu laporan), `voteGroup()` (tombol voting tersegmentasi), `renovationBanners()` + `renovationDialog()` |
+| `public/js/drawer.js` | Drawer detail laporan (`<dialog>` modal di sisi kanan) |
+| `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`) |
+| `public/js/views/home.js` | Beranda: toolbar filter, feed, muat lebih banyak, pembaruan kartu setelah drawer ditutup |
+| `public/css/app.css` | Satu berkas, dikelompokkan per komponen: toolbar (`.filterbar`), kartu (`.rcard`), voting (`.vote`), banner (`.reno`), drawer (`dialog.drawer`) |
+
+Aturan yang dipakai di semua komponen: jarak `12px`/`16px` (`--gap`, `--gap-lg`), border `1px`, fokus keyboard `outline 2px` hijau (`:focus-visible`), angka memakai `tabular-nums` (kelas `.num`), dan hanya urgensi tinggi yang memakai pill oranye solid.
 
 ---
 
