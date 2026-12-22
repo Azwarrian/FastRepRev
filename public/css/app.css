@@ -813,6 +813,41 @@ a.chip-merge:hover { background: #e2e7f3; }
 .block-why { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-3); max-width: 34ch; white-space: normal; }
 .row-actions { text-align: right; white-space: nowrap; }
 
+/* ---------- Petugas ---------- */
+.btn-wa { background: #e7f6ec; border-color: #b7e0c4; color: #146c33; }
+.btn-wa:hover { background: #d6efdf; }
+.off-building { margin-bottom: 16px; }
+.off-grid { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); }
+.off-map { padding: 14px 16px; border-right: 1px solid var(--line-soft); background: var(--surface-2); }
+.off-map ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.off-map li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; font-size: 13px; padding: 5px 0; border-top: 1px solid var(--line-soft); }
+.off-map li:first-child { border-top: 0; }
+.off-map li.gap { color: var(--acc-strong); font-weight: 600; }
+.off-floor { color: var(--ink-3); font-weight: 500; }
+.off-list { list-style: none; margin: 0; padding: 0; }
+.off-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+.off-item:first-child { border-top: 0; }
+.off-item.is-off { opacity: .65; }
+.off-main { display: grid; gap: 1px; min-width: 0; }
+.off-main small { color: var(--ink-3); font-size: 12.5px; }
+.off-phone { font-size: 13px; color: var(--ink-2); }
+.off-busy { display: inline-flex; align-items: center; gap: 4px; color: var(--pri-strong) !important; }
+.off-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.off-empty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.off-empty .btn { margin-left: auto; }
+.off-contacts { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.off-contacts li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.off-contacts li > div { display: grid; }
+.off-contacts small { color: var(--ink-3); font-size: 12.5px; }
+.floor-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-check { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer; background: var(--surface); }
+.chip-check:has(input:checked) { background: var(--pri-soft); border-color: var(--pri-line); color: var(--pri-strong); font-weight: 600; }
+.chip-check input { accent-color: var(--pri); }
+@media (max-width: 760px) {
+  .off-grid { grid-template-columns: 1fr; }
+  .off-map { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+}
+
 /* ---------- Tombol surat renovasi ---------- */
 .reno-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 760px) {

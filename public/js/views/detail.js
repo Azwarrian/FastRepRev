@@ -5,7 +5,7 @@ import { MediaPicker } from '../media-picker.js';
 import { openEditDialog } from '../edit-report.js';
 import {
   $, $$, DURATION, STATUS, VOTES, avatar, confirmDialog, daysBetween, fmtDate, fmtDateTime, fmtMoney, html, icon,
-  lightbox, locationPath, mount, relTime, setBusy, showFieldError, stamp, statusBadge, toast, todayISO, urgencyTag,
+  fmtPhone, lightbox, locationPath, mount, relTime, setBusy, showFieldError, stamp, statusBadge, telLink, toast, todayISO, urgencyTag, waLink,
 } from '../ui.js';
 
 export async function render(page, ctx, { code }, alive) {
@@ -70,6 +70,7 @@ function handlingBlock(h, report, isAdmin) {
       <div class="muted" style="font-size:12.5px">${active ? (report.status === 'diproses' ? 'Sedang ditangani' : 'Penanganan tercatat') : `Selesai dikerjakan ${fmtDateTime(h.completed_at)}`}</div>
       ${report.status === 'dibuka_ulang' && !active ? html`<span class="chip chip-acc" style="margin-top:6px">${icon('repeat', 'i-sm')}Dilaporkan ulang — menunggu penanganan baru dari admin</span>` : ''}
       <dl class="kv">
+        ${h.officer_name ? html`<div><dt>Dikerjakan oleh</dt><dd>${h.officer_name}</dd></div>` : ''}
         <div><dt>Mulai</dt><dd class="num">${fmtDate(h.started_on)}</dd></div>
         <div><dt>${servis ? 'Estimasi selesai servis' : 'Estimasi unit tiba'}</dt><dd class="num">${h.estimated_done_on ? fmtDate(h.estimated_done_on) : '—'}</dd></div>
         ${isAdmin ? html`<div><dt>Estimasi biaya <span class="adm-only">admin</span></dt><dd class="num">${h.estimated_cost ? fmtMoney(h.estimated_cost) : 'Tidak dicatat'}</dd></div>
@@ -207,7 +208,7 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
         <div class="m">${h.by} · <span class="num">${fmtDateTime(h.created_at)}</span></div></div></li>`)}</ul></div>
   </section>`;
 
-  const admin = html`${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}${mergePanel(data)}${rejectPanel(can)}${reporterPanel(data, r)}`;
+  const admin = html`${isAdmin ? officerPanel(data, r) : ''}${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can, data.officers) : ''}${mergePanel(data)}${rejectPanel(can)}${reporterPanel(data, r)}`;
   const top = html`${mergedIntoBlock(data)}${rejectedBlock(data)}${followupBlock(r, can, data.auto_close)}`;
   const mergedSec = mergedSection(data);
   const itemSec = itemHistorySection(r, data.item_history || []);
@@ -265,6 +266,33 @@ const REJECT_REASONS = [
   'Informasi tidak cukup untuk ditindaklanjuti',
   'Termasuk pekerjaan renovasi yang sedang berjalan',
 ];
+
+// Admin: petugas yang memegang lantai laporan ini + tombol WhatsApp (pesan terisi) dan telepon
+function officerPanel(data, r) {
+  const off = data.officers;
+  if (!off || ['selesai', 'ditolak', 'digabung'].includes(r.status)) return '';
+  const where = `${r.location.building} › ${r.location.floor} › ${r.location.room}`;
+  const message = (o) => [
+    `Assalamu'alaikum ${o.full_name}, ada laporan kerusakan yang perlu dicek:`,
+    `${r.item_name} (${r.code}) di ${where}`,
+    `Urgensi: ${r.urgency}${r.description ? ` · ${r.description.slice(0, 140)}${r.description.length > 140 ? '…' : ''}` : ''}`,
+    `Detail: ${location.origin}/#/laporan/${r.code}`,
+    'Terima kasih.',
+  ].join('\n');
+  return html`<section class="panel" id="officer-panel">
+    <div class="panel-head"><h2>${icon('hardhat', 'i-sm')} Petugas ${r.location.floor}</h2></div>
+    <div class="panel-body">
+      ${off.floor.length ? html`<ul class="off-contacts">${off.floor.map((o) => html`<li>
+        <div><b>${o.full_name}</b><small class="num">${fmtPhone(o.phone)}${o.note ? ` · ${o.note}` : ''}</small></div>
+        <span class="off-actions">
+          <a class="btn btn-sm btn-wa" href="${waLink(o.phone, message(o))}" target="_blank" rel="noopener">${icon('wa', 'i-sm')} WhatsApp</a>
+          <a class="btn btn-sm btn-ghost" href="${telLink(o.phone)}" aria-label="Telepon ${o.full_name}">${icon('phone', 'i-sm')}</a>
+        </span></li>`)}</ul>
+        <p class="hint">Pesan WhatsApp sudah berisi kode, barang, lokasi, dan tautan laporan.</p>`
+        : html`<p class="hint">Belum ada petugas untuk ${r.location.floor} di ${r.location.building}. <a href="#/admin/petugas">Atur di menu Petugas</a>.</p>`}
+    </div>
+  </section>`;
+}
 
 // Laporan ini digabung ke laporan utama: tampilkan tautan + status perbaikan laporan utama
 function mergedIntoBlock(data) {
@@ -432,7 +460,7 @@ const reopenForm = () => html`<form data-form="reopen" hidden novalidate style="
   <div style="display:flex;gap:8px"><button class="btn btn-acc" type="submit">Kirim laporan ulang</button><button class="btn btn-ghost" type="button" data-action="hide-reopen">Batal</button></div>
 </form>`;
 
-function adminPanel(r, latest, can) {
+function adminPanel(r, latest, can, officers) {
   const active = latest && !latest.completed_at ? latest : null;
   const method = active?.method || 'SERVIS';
   const duration = active?.service_duration || '3-7_hari';
@@ -457,6 +485,15 @@ function adminPanel(r, latest, can) {
         <div class="field"><label for="h-eta" data-eta-label>${method === 'SERVIS' ? 'Estimasi selesai' : 'Estimasi tiba'}</label><input class="input" id="h-eta" type="date" name="estimated_done_on" value="${active?.estimated_done_on || ''}">
           <span class="error-text" data-error-for="estimated_done_on"></span></div>
       </div>
+      ${officers?.building?.length ? html`<div class="field"><label for="h-officer">Petugas yang mengerjakan <span class="opt">(opsional)</span></label>
+        <select class="select" id="h-officer" name="officer_id">
+          <option value="">— Tidak dicatat / vendor luar —</option>
+          ${officers.building.map((o) => {
+            const own = officers.floor.some((x) => x.id === o.id);
+            const sel = active ? active.officer_id === o.id : own && officers.floor[0]?.id === o.id;
+            return html`<option value="${o.id}" ${sel ? html`selected` : ''}>${o.full_name}${own ? ' · petugas lantai ini' : ` · ${o.floors.map((f) => f.name).join(', ')}`}</option>`;
+          })}
+        </select></div>` : ''}
       <div class="grid-2">
         <div class="field"><label for="h-cost">Estimasi biaya <span class="opt">(opsional)</span></label><input class="input mono" id="h-cost" name="estimated_cost" inputmode="numeric" placeholder="Rp" value="${active?.estimated_cost ? Math.round(active.estimated_cost) : ''}">
           <span class="error-text" data-error-for="estimated_cost"></span></div>

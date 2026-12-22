@@ -971,3 +971,42 @@ begin
 end $$;
 revoke execute on function fr_merge_report(bigint, bigint, bigint, text) from public;
 revoke execute on function fr_unmerge_report(bigint, bigint) from public;
+
+-- =====================================================================
+-- Petugas sarpras per gedung & lantai (kontak WhatsApp/telepon) + petugas yang mengerjakan penanganan.
+-- Aman dijalankan ulang.
+-- =====================================================================
+create table if not exists officers (
+  id           bigint generated always as identity primary key,
+  full_name    text not null check (char_length(btrim(full_name)) between 3 and 100),
+  phone        text not null check (phone ~ '^0[0-9]{8,14}$'),   -- disimpan angka saja, mis. 085777293710
+  building_id  bigint references buildings(id) on delete set null,
+  note         text check (note is null or char_length(note) <= 200),
+  is_active    boolean not null default true,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+-- Satu petugas bisa memegang beberapa lantai (mis. lantai 1 dan 2)
+create table if not exists officer_floors (
+  officer_id  bigint not null references officers(id) on delete cascade,
+  floor_id    bigint not null references floors(id) on delete cascade,
+  primary key (officer_id, floor_id)
+);
+create index if not exists idx_officer_floors_floor on officer_floors(floor_id);
+-- Petugas yang mengerjakan penanganan (opsional)
+alter table handlings add column if not exists officer_id bigint references officers(id) on delete set null;
+
+alter table officers       enable row level security;
+alter table officer_floors enable row level security;
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on officers, officer_floors from %I', r);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant all on officers, officer_floors to service_role;
+  end if;
+end $$;

@@ -14,6 +14,7 @@ import * as adminRenoView from './views/admin-renovations.js';
 import * as adminLocView from './views/admin-locations.js';
 import * as adminAutoView from './views/admin-automation.js';
 import * as adminUsersView from './views/admin-users.js';
+import * as adminOfficersView from './views/admin-officers.js';
 
 const root = document.getElementById('root');
 
@@ -29,6 +30,7 @@ const ROUTES = [
   { re: /^\/admin\/lokasi$/, view: adminLocView, nav: 'lokasi', title: 'Master Lokasi', admin: true },
   { re: /^\/admin\/otomasi$/, view: adminAutoView, nav: 'otomasi', title: 'Otomasi', admin: true },
   { re: /^\/admin\/pengguna$/, view: adminUsersView, nav: 'pengguna', title: 'Pengguna', admin: true },
+  { re: /^\/admin\/petugas$/, view: adminOfficersView, nav: 'petugas', title: 'Petugas', admin: true },
 ];
 
 let metaCache = null;
@@ -76,6 +78,7 @@ function navLinks() {
     { key: 'statistik', href: '#/admin/statistik', icon: 'chart', label: 'Statistik' },
     { key: 'renovasi', href: '#/admin/renovasi', icon: 'megaphone', label: 'Info Renovasi' },
     { key: 'lokasi', href: '#/admin/lokasi', icon: 'building', label: 'Master Lokasi' },
+    { key: 'petugas', href: '#/admin/petugas', icon: 'hardhat', label: 'Petugas' },
     { key: 'pengguna', href: '#/admin/pengguna', icon: 'users', label: 'Pengguna' },
     { key: 'otomasi', href: '#/admin/otomasi', icon: 'zap', label: 'Otomasi' },
   ];

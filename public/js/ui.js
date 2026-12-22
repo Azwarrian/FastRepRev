@@ -62,6 +62,9 @@ const P = {
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  phone: '<path d="M6.6 3.5h2.9l1.4 4.3-2 1.5a12 12 0 0 0 5.8 5.8l1.5-2 4.3 1.4v2.9a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>',
+  wa: '<path d="M4.5 19.5 5.6 16A8 8 0 1 1 8.4 18.6z"/><path d="M9.2 8.6c.3 2.5 1.8 4.4 4.6 5.6l1.2-1.2 1.6.8c-.2 1-1 1.7-2 1.6-3.3-.4-6-3.1-6.4-6.4-.1-1 .6-1.8 1.6-2l.8 1.6z"/>',
+  hardhat: '<path d="M3 17h18v2H3z"/><path d="M5 17v-3a7 7 0 0 1 14 0v3"/><path d="M10 7.3V5h4v2.3"/>',
   users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 15.3c1.7.6 2.7 2.2 3 4.7"/>',
   merge: '<path d="M6 4v5a5 5 0 0 0 5 5h7"/><path d="m15 11 3 3-3 3"/><path d="M6 20v-4"/>',
   split: '<path d="M6 4v16"/><path d="M6 12h6a6 6 0 0 0 6-6V4"/><path d="m15 7 3-3 3 3"/>',
@@ -264,3 +267,16 @@ export function debounce(fn, ms = 300) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
+
+// ---------- Kontak petugas ----------
+// 085777293710 -> "0857-7729-3710"
+export function fmtPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  return d.length > 8 ? `${d.slice(0, 4)}-${d.slice(4, 8)}-${d.slice(8)}` : d;
+}
+// Tautan WhatsApp (format internasional 62…) dengan pesan terisi
+export function waLink(phone, message = '') {
+  const d = String(phone || '').replace(/\D/g, '').replace(/^0/, '62');
+  return `https://wa.me/${d}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
+}
+export const telLink = (phone) => `tel:${String(phone || '').replace(/\D/g, '')}`;

@@ -6,6 +6,7 @@ import * as reports from '../lib/routes/reports.js';
 import * as inter from '../lib/routes/interactions.js';
 import * as admin from '../lib/routes/admin.js';
 import * as users from '../lib/routes/users.js';
+import * as officers from '../lib/routes/officers.js';
 import * as exporter from '../lib/routes/exports.js';
 import { meta, publicSummary } from '../lib/routes/meta.js';
 
@@ -65,6 +66,10 @@ const routes = [
   ['POST', '/reports/:code/unreject', admin.unrejectReport],
   ['POST', '/reports/:code/merge', admin.mergeReport],
   ['POST', '/reports/:code/unmerge', admin.unmergeReport],
+  ['GET', '/admin/officers', officers.listOfficers],
+  ['POST', '/admin/officers', officers.createOfficer],
+  ['PATCH', '/admin/officers/:id', officers.updateOfficer],
+  ['DELETE', '/admin/officers/:id', officers.deleteOfficer],
   ['GET', '/admin/users', users.listUsers],
   ['GET', '/admin/users/:id', users.getUser],
   ['POST', '/admin/users/:id/block', users.blockUser],

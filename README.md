@@ -20,7 +20,7 @@ public/                 Frontend statis (disajikan Vercel apa adanya)
   js/components.js      Baris laporan, grup voting, banner renovasi
   js/media-picker.js    Pemilih foto/video: validasi, pratinjau, progres unggah
   js/views/*.js         Halaman: auth, home, report-form, my-reports, detail, account,
-                        admin-queue, admin-stats, admin-renovations, admin-locations, admin-automation, admin-users
+                        admin-queue, admin-stats, admin-renovations, admin-locations, admin-automation, admin-users, admin-officers
 api/index.js            Satu fungsi serverless yang menangani seluruh /api/*
 lib/                    Kode backend (tidak menjadi endpoint publik)
   supabase.js           Klien service-role + pemetaan error Postgres
@@ -106,6 +106,8 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/reports/:code/unreject` | Batalkan penolakan → status `menunggu` | Admin |
 | POST | `/api/reports/:code/merge` | `{into, note?}` gabungkan laporan ganda ke laporan utama (ruangan sama) → status `digabung` | Admin |
 | POST | `/api/reports/:code/unmerge` | Pisahkan lagi, status kembali seperti sebelum digabung | Admin |
+| GET/POST | `/api/admin/officers` | Daftar / tambah petugas (`full_name`, `phone`, `building_id`, `floor_ids[]`, `note`, `is_active`) | Admin |
+| PATCH/DELETE | `/api/admin/officers/:id` | Ubah / hapus petugas | Admin |
 | GET | `/api/admin/users?filter=&q=` | Daftar pengguna + rekap laporan (total, aktif, ditolak) | Admin |
 | POST | `/api/admin/users/:id/block` | `{reason, reject_open?}` blokir akun (tidak bisa masuk, sesi berakhir) | Admin |
 | POST | `/api/admin/users/:id/unblock` | Buka blokir / aktifkan akun nonaktif | Admin |
@@ -163,6 +165,7 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | `public/js/drawer.js` | Drawer detail laporan (`<dialog>` modal di sisi kanan) |
 | `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`); tombol Edit, riwayat kerusakan barang, tenggat konfirmasi otomatis |
 | `public/js/edit-report.js` | Dialog Edit laporan (ikon pensil) dari kartu dan detail |
+| `public/js/views/admin-officers.js` | Admin · Petugas: tanggung jawab per lantai, kontak WhatsApp/telepon |
 | `public/js/views/admin-users.js` | Admin · Pengguna: rekam jejak pelapor, blokir / buka blokir |
 | `lib/routes/exports.js` | Ekspor statistik ke Excel (exceljs) dan surat himbauan renovasi ke PDF (pdf-lib) |
 | `public/js/views/admin-automation.js` | Admin · Otomasi: laporan *Perlu konfirmasi* otomatis Selesai setelah 7 hari tanpa respons pelapor |
@@ -297,3 +300,7 @@ Status tampilan yang juga perlu dicek: daftar kosong (filter tanpa hasil), loadi
 - **Blokir pengguna.** Menu admin **Pengguna** (dan panel Pelapor di detail laporan) menampilkan rekam jejak pelapor dan kolom **Terakhir masuk** (`app_users.last_seen_at`, dicatat saat login dan paling sering tiap 15 menit selama sesi berjalan). Status: *Bisa masuk* (`is_active`), *Diblokir* (nonaktif + alasan blokir), *Nonaktif* (dimatikan tanpa blokir, bisa **Aktifkan** lagi). Akun yang diblokir (`app_users.is_active = false` + `blocked_reason`) tidak bisa masuk dan sesinya langsung berakhir; alasan blokir ditampilkan saat ia mencoba masuk dengan password yang benar. Opsional sekaligus menolak laporannya yang masih menunggu.
 - **Ekspor Excel.** Tombol **Ekspor Excel** di Statistik mengunduh `Statistik-FastRep-<tahun>.xlsx` berisi Ringkasan, Per Bulan, Per Kategori, Per Gedung, Per Barang, dan Daftar Laporan.
 - **Surat himbauan renovasi (PDF).** Tombol **Surat PDF** di banner renovasi Beranda, dialog detail renovasi, dan daftar Info Renovasi admin. Judul surat, perihal, lokasi, periode, keterangan, dan butir himbauan mengikuti data renovasinya (mis. judul "Renovasi Lift" menghasilkan butir khusus lift). Nomor surat otomatis berformat `REN-<id>/Sarpras-FST/<bulan romawi>/<tahun>`; kolom tanda tangan dibiarkan kosong untuk ditandatangani.
+
+## Petugas per lantai
+
+Menu admin **Petugas** mencatat petugas sarpras per gedung dan lantai yang dipegangnya (satu petugas bisa memegang beberapa lantai). Di detail laporan, admin melihat petugas lantai laporan itu dengan tombol **WhatsApp** (pesan sudah berisi kode, barang, lokasi, urgensi, dan tautan) dan **Telepon**. Saat mencatat penanganan, admin memilih **Petugas yang mengerjakan** (otomatis terisi petugas lantainya); nama petugas tampil di bagian Penanganan untuk semua pengguna, sedangkan nomor HP hanya untuk admin. Data: tabel `officers`, `officer_floors`, kolom `handlings.officer_id`. Data petugas sungguhan hanya diisi di database production.
