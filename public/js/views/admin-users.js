@@ -1,10 +1,10 @@
-// Admin · Pengguna: cari akun, lihat rekam jejak laporan, blokir akun yang asal melapor, buka blokir.
+// Admin · Pengguna: cari akun, rekam jejak laporan, terakhir masuk, blokir / buka blokir, aktifkan akun nonaktif.
 import { api } from '../api.js';
 import {
   $, avatar, confirmDialog, debounce, emptyState, errorState, fmtDateTime, html, icon, mount, relTime, setBusy, showFieldError, toast,
 } from '../ui.js';
 
-const FILTERS = [['semua', 'Semua'], ['sering_ditolak', 'Sering ditolak'], ['diblokir', 'Diblokir'], ['admin', 'Admin']];
+const FILTERS = [['semua', 'Semua'], ['sering_ditolak', 'Sering ditolak'], ['diblokir', 'Diblokir'], ['nonaktif', 'Nonaktif'], ['admin', 'Admin']];
 const BLOCK_REASONS = ['Laporan iseng / palsu berulang', 'Konten tidak pantas di laporan atau komentar', 'Menyalahgunakan fitur laporan'];
 
 export async function render(page, ctx, _p, alive) {
@@ -14,7 +14,7 @@ export async function render(page, ctx, _p, alive) {
 
   mount(page, html`
     <div class="page-head">
-      <div><h1>Pengguna</h1><p>Pantau rekam jejak pelapor. Akun yang asal melapor bisa diblokir: ia tidak bisa masuk sampai blokirnya dibuka.</p></div>
+      <div><h1>Pengguna</h1><p>Pantau rekam jejak pelapor dan kapan terakhir mereka memakai aplikasi. Akun yang asal melapor bisa diblokir: ia tidak bisa masuk sampai blokirnya dibuka.</p></div>
     </div>
     <div class="users-bar">
       <label class="search-field">${icon('search', 'i-sm')}<span class="sr-only">Cari pengguna</span>
@@ -43,24 +43,30 @@ export async function render(page, ctx, _p, alive) {
 
   function draw() {
     if (!items.length) {
-      mount(box, html`<div class="panel">${emptyState(filter === 'diblokir' ? 'Tidak ada akun yang diblokir' : 'Pengguna tidak ditemukan',
-        filter === 'diblokir' ? 'Akun yang diblokir dari sini atau dari detail laporan akan muncul di daftar ini.' : 'Coba kata kunci lain.')}</div>`);
+      mount(box, html`<div class="panel">${emptyState(filter === 'diblokir' ? 'Tidak ada akun yang diblokir' : filter === 'nonaktif' ? 'Tidak ada akun nonaktif' : 'Pengguna tidak ditemukan',
+        filter === 'diblokir' ? 'Akun yang diblokir dari sini atau dari detail laporan akan muncul di daftar ini.'
+          : filter === 'nonaktif' ? 'Tidak ada akun yang dimatikan tanpa blokir.' : 'Coba kata kunci lain.')}</div>`);
       return;
     }
     mount(box, html`<div class="panel"><div class="table-wrap"><table class="table users-table">
-      <thead><tr><th>Pengguna</th><th>Laporan</th><th>Status</th><th><span class="sr-only">Aksi</span></th></tr></thead>
+      <thead><tr><th>Pengguna</th><th>Laporan</th><th>Terakhir masuk</th><th>Status</th><th><span class="sr-only">Aksi</span></th></tr></thead>
       <tbody>${items.map((u) => html`<tr class="${u.blocked ? 'is-blocked' : ''}">
         <td><div class="user-cell">${avatar(u.full_name, u.avatar_url, { size: 32 })}
           <div><b>${u.full_name}</b><small>@${u.username}${u.role === 'admin' ? ' · admin' : ''} · bergabung ${relTime(u.created_at)}</small></div></div></td>
         <td class="rep-col"><span><span class="num">${u.reports.total}</span> total</span>
           <span><span class="num">${u.reports.aktif}</span> aktif</span>
           <span class="${u.reports.ditolak >= 2 ? 'warn' : ''}"><span class="num">${u.reports.ditolak}</span> ditolak</span></td>
+        <td class="seen-col">${u.last_seen_at
+          ? html`<span title="${fmtDateTime(u.last_seen_at)}">${relTime(u.last_seen_at)}</span>`
+          : html`<span class="muted" title="Dicatat sejak 22 Des 2026">Belum tercatat</span>`}</td>
         <td>${u.blocked
           ? html`<span class="badge st-ditolak">Diblokir</span><small class="block-why" title="${fmtDateTime(u.blocked_at)}">${u.blocked_reason}<br>oleh ${u.blocked_by} · ${relTime(u.blocked_at)}</small>`
-          : u.is_active ? html`<span class="badge st-selesai">Aktif</span>` : html`<span class="badge st-menunggu">Nonaktif</span>`}</td>
+          : u.is_active ? html`<span class="badge st-selesai" title="Akun boleh masuk dan melapor">Bisa masuk</span>`
+            : html`<span class="badge st-menunggu" title="Dimatikan tanpa blokir; tidak bisa masuk">Nonaktif</span>`}</td>
         <td class="row-actions">${u.role === 'admin' || u.id === ctx.user.id ? ''
           : u.blocked ? html`<button class="btn btn-sm" data-unblock="${u.id}">${icon('refresh', 'i-sm')} Buka blokir</button>`
-            : html`<button class="btn btn-sm btn-ghost btn-danger" data-block="${u.id}">${icon('ban', 'i-sm')} Blokir</button>`}</td>
+            : !u.is_active ? html`<button class="btn btn-sm" data-activate="${u.id}">${icon('check', 'i-sm')} Aktifkan</button>`
+              : html`<button class="btn btn-sm btn-ghost btn-danger" data-block="${u.id}">${icon('ban', 'i-sm')} Blokir</button>`}</td>
       </tr>`)}</tbody></table></div></div>`);
   }
 
@@ -115,6 +121,22 @@ export async function render(page, ctx, _p, alive) {
     if (f) { filter = f.dataset.filter; load(); return; }
     const b = e.target.closest('[data-block]');
     if (b) { const u = items.find((x) => String(x.id) === b.dataset.block); if (u) blockDialog(u); return; }
+    const act = e.target.closest('[data-activate]');
+    if (act) {
+      const u = items.find((x) => String(x.id) === act.dataset.activate);
+      const ok = await confirmDialog({
+        title: `Aktifkan ${u.full_name}?`,
+        text: `@${u.username} bisa masuk lagi dengan password lamanya. Pastikan password akun ini tidak diketahui orang lain (akun contoh/demo memakai password yang tercantum di repo).`,
+        ok: 'Aktifkan',
+      });
+      if (!ok) return;
+      try {
+        await api(`/admin/users/${u.id}/unblock`, { method: 'POST' });
+        toast(`${u.full_name} bisa masuk lagi`);
+        load();
+      } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
     const ub = e.target.closest('[data-unblock]');
     if (ub) {
       const u = items.find((x) => String(x.id) === ub.dataset.unblock);

@@ -885,6 +885,8 @@ alter table reports add constraint reports_status_check
 alter table app_users add column if not exists blocked_at     timestamptz;
 alter table app_users add column if not exists blocked_reason text check (blocked_reason is null or char_length(blocked_reason) <= 300);
 alter table app_users add column if not exists blocked_by     bigint references app_users(id) on delete set null;
+-- Terakhir memakai aplikasi (diperbarui saat login dan paling sering tiap 15 menit selama sesi berjalan)
+alter table app_users add column if not exists last_seen_at   timestamptz;
 
 alter table report_merges  enable row level security;
 alter table report_follows enable row level security;
