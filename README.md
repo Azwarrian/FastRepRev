@@ -165,27 +165,28 @@ Aturan yang dipakai di semua komponen: jarak `12px`/`16px` (`--gap`, `--gap-lg`)
 
 ## Lingkungan: production dan staging
 
-Ada dua situs dan dua database yang sepenuhnya terpisah. Staging dipakai untuk uji penerimaan (UAT) sebelum perubahan dirilis ke production.
+Ada dua situs dan dua database yang sepenuhnya terpisah. Keduanya di-hosting di **Vercel** (proyek `fastreprev`, paket Hobby); situs Netlify lama tidak diperbarui lagi karena kuota deploy paket gratisnya habis. Staging dipakai untuk uji penerimaan (UAT) sebelum perubahan dirilis ke production.
 
 | | Production (go live) | Staging (UAT) |
 |---|---|---|
-| Situs | https://fastreprev.netlify.app | https://fastrepstaging.netlify.app |
+| Situs | https://fastrep-live.vercel.app | https://fastrep-staging.vercel.app |
+| Deploy Vercel | Production (branch `netlify-deploy`) | Preview branch `staging` (domain `fastrep-staging.vercel.app` ditautkan ke branch ini) |
 | Branch GitHub | `netlify-deploy` | `staging` |
 | Project Supabase | `ltckmrfyonkgxrzferwj` (Azwarrian's Project) | `wrwdwywgfvylequjhtmc` (FastRep Staging) |
 | `APP_ENV` | `production` | `staging` |
 | Data | Laporan asli pengguna | Data contoh dari `seed.sql` + data uji, boleh dihapus |
 
-Di Netlify, hanya `APP_JWT_SECRET` dan `SUPABASE_SERVICE_ROLE_KEY` yang ditandai *secret*. `SUPABASE_URL` dan `APP_ENV` harus variabel biasa: Netlify secrets scanning menggagalkan build bila nilai variabel rahasia (misalnya kata `staging`) muncul di file repo.
+Environment variables di Vercel: untuk production pilih target **Production**; untuk staging pilih **Preview** dengan Git branch `staging`. `APP_JWT_SECRET` dan `SUPABASE_SERVICE_ROLE_KEY` bertipe *Sensitive*.
 
 Situs staging menampilkan pita kuning "Situs uji coba (staging)", judul tab berawalan `[STAGING]`, dan memasang `noindex` (lihat `public/js/env.js`; dikenali dari nama host yang mengandung `staging`). Setiap situs memakai `APP_JWT_SECRET` sendiri, jadi token login dari staging tidak berlaku di production dan sebaliknya.
 
 ### Alur rilis
 
-1. Kerjakan perubahan di branch fitur, lalu gabungkan ke `staging` dan push. Netlify otomatis men-deploy situs staging.
+1. Kerjakan perubahan di branch fitur, lalu gabungkan ke `staging` dan push. Vercel otomatis men-deploy situs staging.
 2. Jika ada perubahan database, jalankan SQL-nya di project **staging** dulu (`schema.sql` aman dijalankan ulang).
 3. Penguji (UAT) mencoba di situs staging. Perbaiki di `staging` sampai lolos.
 4. Setelah lolos, gabungkan `staging` ke `netlify-deploy` dan push. Jalankan SQL yang sama di project **production**.
-5. Cek `https://fastreprev.netlify.app/api/health`: `ok` harus `true`, `app_env` = `production`, dan `database` = `ltckmrfyonkgxrzferwj`.
+5. Cek `https://fastrep-live.vercel.app/api/health`: `ok` harus `true`, `app_env` = `production`, dan `database` = `ltckmrfyonkgxrzferwj`.
 
 ```bash
 git checkout staging && git merge fitur-x && git push            # rilis ke staging

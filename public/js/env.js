@@ -1,4 +1,4 @@
-// Penanda lingkungan. Situs staging (nama host mengandung "staging", atau deploy preview Netlify)
+// Penanda lingkungan. Situs staging (nama host mengandung "staging", mis. fastrep-staging.vercel.app)
 // dan server lokal diberi pita peringatan, judul tab berawalan, dan meta noindex supaya
 // tidak tertukar dengan situs production dan tidak diindeks mesin pencari.
 const host = location.hostname;
@@ -26,7 +26,7 @@ export function markEnvironment() {
   bar.className = 'env-bar';
   bar.setAttribute('role', 'note');
   bar.innerHTML = APP_ENV === 'staging'
-    ? '<strong>Situs uji coba (staging).</strong> Data di sini hanya untuk pengujian dan bisa dihapus kapan saja. Situs resmi: <a href="https://fastreprev.netlify.app">fastreprev.netlify.app</a>'
+    ? '<strong>Situs uji coba (staging).</strong> Data di sini hanya untuk pengujian dan bisa dihapus kapan saja. Situs resmi: <a href="https://fastrep-live.vercel.app">fastrep-live.vercel.app</a>'
     : '<strong>Server lokal.</strong> Mode pengembangan.';
   document.body.prepend(bar);
 }
