@@ -324,7 +324,7 @@ p { margin: 0; }
   .reno-ic { width: 28px; height: 28px; }
   .reno-main { grid-column: 2 / -1; }
   .reno-when { grid-column: 2; justify-items: start; }
-  .reno .btn { grid-column: 3; }
+  .reno > .btn { grid-column: 3; }
   .reno-desc { -webkit-line-clamp: 1; }
   .reno-top h3 { white-space: normal; flex-basis: 100%; }
 }
@@ -754,6 +754,69 @@ dialog.modal-form .mbody { overflow-y: auto; }
   .rule-card { grid-template-columns: 1fr; }
   .rule-facts { border-left: 0; border-top: 1px solid var(--line-soft); }
   .auto-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Laporan ganda: status Digabung, peringatan saat melapor, panel gabung ---------- */
+.st-digabung { background: #eef1f8; color: #34446b; border-color: #c3cbe0; }
+.st-digabung::before { content: '⇢'; width: auto; height: auto; background: none; font-size: 12px; line-height: 1; }
+.timeline .dot.st-digabung, .timeline .dot.dot-merge { border-color: #5a6b94; background: #eef1f8; }
+.chip-merge { background: #eef1f8; color: #34446b; }
+a.chip-merge { text-decoration: none; }
+a.chip-merge:hover { background: #e2e7f3; }
+.merged-note { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 2px; padding: 7px 10px; border-radius: var(--r); background: #eef1f8; color: #34446b; font-size: 13px; }
+.merged-note .i { margin-top: 3px; flex: none; }
+.merged-note .badge { margin-left: 2px; vertical-align: 1px; }
+.callout-merge { border-color: #c3cbe0; background: #f3f5fb; }
+.callout-merge h3 { color: #34446b; }
+.merge-status { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.merged-list { list-style: none; margin: 0; padding: 0; }
+.merged-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.merged-list li:first-child { border-top: 0; }
+.merged-list .rcode { text-decoration: underline; text-underline-offset: 2px; }
+.from-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 3px; background: #eef1f8; color: #34446b; font-size: 11px; font-weight: 600; margin-left: 6px; }
+.follow-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px; }
+.follow-row > span { display: inline-flex; align-items: center; gap: 6px; }
+
+.dupe { margin-top: 12px; border: 1px solid #c3cbe0; border-radius: var(--r); background: #f6f7fc; padding: 12px 14px; }
+.dupe-mine { border-color: var(--acc-line); background: var(--acc-soft); }
+.dupe-head { display: flex; gap: 10px; align-items: flex-start; }
+.dupe-head > .i { margin-top: 3px; flex: none; color: #34446b; }
+.dupe-mine .dupe-head > .i { color: var(--acc-strong); }
+.dupe-head b { font-size: 14px; }
+.dupe-head p { font-size: 13px; color: var(--ink-2); margin-top: 2px; max-width: 70ch; }
+.dupe-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.dupe-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-sm); }
+.dupe-info { display: grid; gap: 2px; min-width: 0; }
+.dupe-line { display: flex; align-items: center; gap: 8px; }
+.dupe-line .rcode { text-decoration: underline; text-underline-offset: 2px; }
+.dupe-info small { color: var(--ink-3); font-size: 12px; }
+.dupe-done { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--pri-strong); }
+.dupe-actions { margin-top: 10px; }
+
+/* ---------- Pelapor & blokir ---------- */
+.rep-line { font-size: 14px; }
+.rep-stats { display: flex; gap: 14px; font-size: 13px; color: var(--ink-2); margin: 4px 0 10px; }
+.rep-stats .warn, .rep-col .warn { color: var(--acc-strong); font-weight: 600; }
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--pri); }
+.users-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.search-field { position: relative; flex: 1 1 260px; max-width: 420px; }
+.search-field .i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.search-field .input { padding-left: 32px; }
+.user-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.user-cell > div { display: grid; min-width: 0; }
+.user-cell small { color: var(--ink-3); font-size: 12px; }
+.rep-col { white-space: nowrap; }
+.rep-col span + span::before { content: '·'; margin: 0 6px; color: var(--ink-3); font-weight: 400; }
+.users-table tr.is-blocked td { background: #faf9f6; }
+.block-why { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-3); max-width: 34ch; white-space: normal; }
+.row-actions { text-align: right; white-space: nowrap; }
+
+/* ---------- Tombol surat renovasi ---------- */
+.reno-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .reno-btns { grid-column: 2 / -1; justify-content: flex-start; }
+  .rep-col { white-space: normal; }
 }
 
 /* =====================================================================

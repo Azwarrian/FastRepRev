@@ -1,8 +1,8 @@
 // Admin · Statistik: rekap barang rusak per tahun (default 2026), barang paling sering rusak,
-// perbandingan servis vs beli baru per kategori/barang, estimasi biaya & vendor, ekspor CSV.
-import { api } from '../api.js';
+// perbandingan servis vs beli baru per kategori/barang, estimasi biaya & vendor, ekspor Excel/CSV.
+import { api, download } from '../api.js';
 import {
-  $, MONTHS_LONG, emptyState, errorState, esc, fmtMoney, fmtNum, html, icon, mount, raw,
+  $, MONTHS_LONG, emptyState, errorState, esc, fmtMoney, fmtNum, html, icon, mount, raw, toast,
 } from '../ui.js';
 
 let year = 2026;
@@ -15,7 +15,8 @@ export async function render(page, ctx, _p, alive) {
       <div style="display:flex;gap:8px;align-items:center">
         <label class="label" for="year">Tahun</label>
         <select class="select" id="year" style="width:110px"><option>${year}</option></select>
-        <button class="btn" data-action="csv">${icon('download', 'i-sm')} Ekspor CSV</button>
+        <button class="btn btn-pri" data-action="xlsx">${icon('sheet', 'i-sm')} Ekspor Excel</button>
+        <button class="btn btn-ghost" data-action="csv">${icon('download', 'i-sm')} CSV</button>
       </div>
     </div>
     <div id="reno-link"></div>
@@ -135,10 +136,19 @@ export async function render(page, ctx, _p, alive) {
   }
 
   page.addEventListener('change', (e) => { if (e.target.id === 'year') { year = Number(e.target.value); load(); } });
-  page.addEventListener('click', (e) => {
+  page.addEventListener('click', async (e) => {
     const f = e.target.closest('[data-filter]');
     if (f && data) { itemFilter = f.dataset.filter; draw(); return; }
     if (e.target.closest('[data-action=csv]') && data) exportCsv(data);
+    const xb = e.target.closest('[data-action=xlsx]');
+    if (xb) {
+      xb.disabled = true;
+      try {
+        const name = await download(`/admin/stats/export?year=${year}`, `Statistik-FastRep-${year}.xlsx`);
+        toast(`Statistik ${year} diunduh (${name})`);
+      } catch (err) { toast(err.message, { error: true }); }
+      xb.disabled = false;
+    }
   });
   await load();
 }

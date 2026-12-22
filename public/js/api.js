@@ -57,6 +57,29 @@ export async function api(path, { method = 'GET', body, query } = {}) {
   return data;
 }
 
+// Unduh berkas dari API (Excel/PDF) dengan token login, lalu simpan lewat tautan sementara
+export async function download(path, fallbackName = 'unduhan') {
+  const res = await fetch(new URL(`/api${path}`, location.origin), {
+    headers: session.token ? { Authorization: `Bearer ${session.token}` } : {},
+  }).catch(() => { throw new ApiError(0, 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.'); });
+  if (!res.ok) {
+    let msg = `Unduhan gagal (${res.status})`;
+    try { msg = (await res.json()).error || msg; } catch { /* bukan JSON */ }
+    if (res.status === 401) onUnauthorized();
+    throw new ApiError(res.status, msg);
+  }
+  const cd = res.headers.get('Content-Disposition') || '';
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+  const name = m ? decodeURIComponent(m[1]) : fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return name;
+}
+
 // Unggah daftar File: minta slot -> PUT ke signed URL dengan progres -> kembalikan [{path}]
 export async function uploadFiles(purpose, files, onProgress = () => {}) {
   if (!files.length) return [];

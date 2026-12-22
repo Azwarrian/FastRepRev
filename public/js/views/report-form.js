@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { MediaPicker } from '../media-picker.js';
 import {
-  $, URGENCY, fmtDate, html, icon, mount, setBusy, showFieldError, toHTML, toast, todayISO,
+  $, STATUS, URGENCY, fmtDate, html, icon, mount, relTime, setBusy, showFieldError, statusBadge, toHTML, toast, todayISO,
 } from '../ui.js';
 
 const OTHER = '__other';
@@ -50,6 +50,7 @@ export async function render(page, ctx, _params, alive) {
                 <span class="error-text" data-error-for="category_id"></span></div>
             </div>
             <div class="loc-preview" id="loc-preview">${icon('map', 'i-sm')}<span>Lokasi belum lengkap</span></div>
+            <div id="dupe" aria-live="polite"></div>
           </div>
         </section>
 
@@ -145,7 +146,70 @@ export async function render(page, ctx, _params, alive) {
   picker.el.addEventListener('click', () => setTimeout(update, 50));
   picker.input.addEventListener('change', () => setTimeout(update, 300));
 
+  // ---- Laporan ganda: cek laporan aktif untuk barang yang sama begitu barangnya jelas ----
+  let dupeKey = '';
+  let dupeTimer = 0;
+  let dupe = { mine: [], others: [] };
+  function checkDupes() {
+    const { r, a, other } = cur();
+    const name = other ? $('#f-item', form).value.trim() : '';
+    const key = r && (a || name.length >= 3) ? `${r.id}:${a ? `a${a.id}` : name.toLowerCase()}` : '';
+    if (key === dupeKey) return;
+    dupeKey = key;
+    clearTimeout(dupeTimer);
+    if (!key) { dupe = { mine: [], others: [] }; drawDupes(); return; }
+    dupeTimer = setTimeout(async () => {
+      try {
+        const res = await api('/reports-similar', { query: { room_id: r.id, asset_id: a?.id, item_name: a ? undefined : name } });
+        if (key !== dupeKey) return;
+        dupe = res;
+        drawDupes();
+      } catch { /* pengecekan opsional; formulir tetap bisa dipakai */ }
+    }, a ? 0 : 500);
+  }
+  function drawDupes() {
+    const box = $('#dupe', form);
+    const { a, other } = cur();
+    const item = a?.name || (other ? $('#f-item', form).value.trim() : '');
+    if (dupe.mine.length) {
+      const m = dupe.mine[0];
+      mount(box, html`<div class="dupe dupe-mine">
+        <div class="dupe-head">${icon('alert', 'i-sm')}<div><b>Anda sudah melaporkan ${item} di ruangan ini</b>
+          <p>Laporan <a href="#/laporan/${m.code}" class="num">${m.code}</a> masih ${STATUS[m.status]?.toLowerCase() || m.status}. Tambahkan foto atau info terbaru lewat komentar di laporan itu, tidak perlu laporan baru.</p></div></div>
+        <div class="dupe-actions"><a class="btn btn-pri btn-sm" href="#/laporan/${m.code}">${icon('message', 'i-sm')} Buka laporan ${m.code}</a></div>
+      </div>`);
+      return;
+    }
+    if (!dupe.others.length) { mount(box, ''); return; }
+    mount(box, html`<div class="dupe">
+      <div class="dupe-head">${icon('layers', 'i-sm')}<div><b>${item} di ruangan ini sudah dilaporkan</b>
+        <p>Dukung laporan yang ada supaya sarpras tahu banyak yang terdampak. Kerusakannya berbeda? Lanjutkan mengisi formulir.</p></div></div>
+      <ul class="dupe-list">${dupe.others.map((x) => html`<li>
+        <div class="dupe-info">
+          <span class="dupe-line"><a href="#/laporan/${x.code}" class="num rcode">${x.code}</a>${statusBadge(x.status)}</span>
+          <small>${x.reporter_display} · ${relTime(x.created_at)} · <span class="num">${x.vote_segera}</span> dukungan${x.also_reported ? html` · juga dilaporkan <span class="num">${x.also_reported}</span> orang` : ''}</small>
+        </div>
+        ${x.following && x.my_vote === 'segera'
+          ? html`<span class="dupe-done">${icon('check', 'i-sm')} Anda mendukung</span>`
+          : html`<button type="button" class="btn btn-sm btn-acc" data-support="${x.code}">${icon('zap', 'i-sm')} Dukung laporan ini</button>`}
+      </li>`)}</ul>
+    </div>`);
+  }
+  form.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-support]');
+    if (!b) return;
+    setBusy(b, true, 'Mengirim…');
+    try {
+      await api(`/reports/${b.dataset.support}/support`, { method: 'POST' });
+      const x = dupe.others.find((o) => o.code === b.dataset.support);
+      if (x) { x.following = true; x.my_vote = 'segera'; x.vote_segera += 1; }
+      drawDupes();
+      toast(`Dukungan terkirim. ${b.dataset.support} kini ada di tab Diikuti pada Laporan Saya.`);
+    } catch (err) { setBusy(b, false); toast(err.message, { error: true }); }
+  });
+
   function update() {
+    checkDupes();
     const { b, f, r, a, other } = cur();
     $('#other-item', form).hidden = !other;
     const preview = $('#loc-preview', form);
@@ -204,6 +268,7 @@ export async function render(page, ctx, _params, alive) {
       ctx.go(`/laporan/${code}`);
     } catch (err) {
       setBusy(btn, false);
+      if (err.details?.code) { dupeKey = ''; checkDupes(); }
       if (err.details?.field === 'media') picker.setError(err.message);
       if (!showFieldError(form, err) || err.details?.field === 'media') formErr.textContent = err.message;
     }

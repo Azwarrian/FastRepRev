@@ -7,6 +7,7 @@ import {
 } from '../ui.js';
 
 let tab = '';
+const FOLLOW = 'diikuti'; // tab laporan orang lain yang didukung / diikuti
 
 export async function render(page, ctx, _params, alive) {
   mount(page, html`
@@ -24,7 +25,8 @@ export async function render(page, ctx, _params, alive) {
   async function load() {
     mount($('#list', page), loadingCards(3));
     try {
-      const res = await api('/reports', { query: { scope: 'mine', status: tab, page_size: 50 } });
+      const following = tab === FOLLOW;
+      const res = await api('/reports', { query: { scope: following ? 'following' : 'mine', status: following ? '' : tab, page_size: 50 } });
       if (!alive()) return;
       items = res.items;
       counts = res.counts;
@@ -36,7 +38,10 @@ export async function render(page, ctx, _params, alive) {
   }
 
   function draw() {
-    const tabs = [['', 'Semua', counts.total], ...Object.keys(STATUS).map((s) => [s, STATUS[s], counts[s]])];
+    // Tab Digabung/Ditolak hanya muncul bila ada isinya supaya deretan tab tetap ringkas
+    const tabs = [['', 'Semua', counts.total], ...Object.keys(STATUS)
+      .filter((s) => !['digabung', 'ditolak'].includes(s) || counts[s] || tab === s)
+      .map((s) => [s, STATUS[s], counts[s]]), [FOLLOW, 'Diikuti', counts.diikuti]];
     mount($('#tabs', page), html`${tabs.map(([v, label, n]) => html`<button role="tab" data-tab="${v}" aria-selected="${String(tab === v)}">${label}
       <span class="n ${v === 'perlu_konfirmasi' && n ? 'alert' : ''}">${n ?? 0}</span></button>`)}`);
 
@@ -48,7 +53,9 @@ export async function render(page, ctx, _params, alive) {
 
     const list = $('#list', page);
     if (!items.length) {
-      mount(list, html`<div class="panel">${tab
+      mount(list, html`<div class="panel">${tab === FOLLOW
+        ? emptyState('Belum ada laporan yang Anda ikuti', 'Tekan “Dukung laporan ini” saat melapor barang yang sudah dilaporkan orang lain, atau “Ikuti” di detail laporan.')
+        : tab
         ? emptyState(`Tidak ada laporan berstatus “${STATUS[tab]}”`, 'Pilih tab lain untuk melihat laporan Anda.')
         : emptyState('Anda belum pernah melapor', 'Laporan yang Anda kirim akan muncul di sini beserta statusnya.', html`<a class="btn btn-pri btn-sm" href="#/lapor">Lapor fasilitas</a>`)}</div>`);
       return;

@@ -283,6 +283,28 @@ create table if not exists renovations (
   constraint renovation_dates check (ends_on is null or ends_on >= starts_on)
 );
 
+-- Laporan ganda digabung ke satu laporan utama. Data laporan ganda (foto, komentar) tetap di tempatnya
+-- dan ditampilkan di laporan utama; prev_status dipakai saat penggabungan dibatalkan.
+create table if not exists report_merges (
+  report_id    bigint primary key references reports(id) on delete cascade,
+  into_id      bigint not null references reports(id) on delete cascade,
+  prev_status  text not null,
+  merged_by    bigint references app_users(id) on delete set null,
+  merged_at    timestamptz not null default now(),
+  note         text check (note is null or char_length(note) <= 300),
+  constraint report_merges_not_self check (report_id <> into_id)
+);
+create index if not exists idx_report_merges_into on report_merges(into_id);
+
+-- "Dukung" laporan orang lain: laporan tampil di tab Diikuti pada Laporan Saya
+create table if not exists report_follows (
+  report_id   bigint not null references reports(id) on delete cascade,
+  user_id     bigint not null references app_users(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (report_id, user_id)
+);
+create index if not exists idx_report_follows_user on report_follows(user_id, created_at desc);
+
 -- =====================================================================
 -- View ringkasan laporan (dipakai Beranda, Laporan Saya, Antrian Admin)
 -- security_invoker = true -> tetap tunduk pada RLS tabel dasar
@@ -316,7 +338,11 @@ select
   h.completed_at        as handling_completed_at,
   coalesce(md.videos, 0) as video_count,  -- kolom baru selalu di akhir (syarat create or replace view)
   u.avatar_url           as reporter_avatar_url,
-  coalesce(ih.n, 0)      as item_report_count  -- berapa kali barang yang sama dilaporkan rusak
+  coalesce(ih.n, 0)      as item_report_count,  -- berapa kali barang yang sama dilaporkan rusak
+  mg.into_code           as merged_into_code,   -- laporan ini digabung ke laporan utama ini
+  mg.into_status         as merged_into_status,
+  coalesce(mc.n, 0)      as merged_count,       -- jumlah laporan lain yang digabung ke laporan ini
+  coalesce(mc.people, 0) as merged_reporters    -- jumlah pelapor lain (orang) dari laporan yang digabung
 from reports r
 join buildings b   on b.id = r.building_id
 join floors f      on f.id = r.floor_id
@@ -344,11 +370,19 @@ left join lateral (
 left join lateral (
   -- barang yang sama: aset master yang sama, atau (tanpa aset) nama barang sama di ruangan yang sama
   select count(*) as n from reports x
-  where x.status <> 'ditolak'
+  where x.status not in ('ditolak', 'digabung')
     and ((r.asset_id is not null and x.asset_id = r.asset_id)
       or (r.asset_id is null and x.asset_id is null and x.room_id = r.room_id
           and lower(btrim(x.item_name)) = lower(btrim(r.item_name))))
-) ih on true;
+) ih on true
+left join lateral (
+  select t.code as into_code, t.status as into_status
+  from report_merges m join reports t on t.id = m.into_id where m.report_id = r.id
+) mg on true
+left join lateral (
+  select count(*) as n, count(distinct c.reporter_id) filter (where c.reporter_id <> r.reporter_id) as people
+  from report_merges m join reports c on c.id = m.report_id where m.into_id = r.id
+) mc on true;
 
 -- =====================================================================
 -- Fungsi transaksi (dipanggil backend via supabase.rpc, atomik)
@@ -523,6 +557,7 @@ with yr as (
   join floors f on f.id = r.floor_id
   join rooms rm on rm.id = r.room_id
   where extract(year from r.damaged_on) = p_year
+    and r.status <> 'digabung'  -- laporan ganda dihitung sekali (lewat laporan utamanya)
 ),
 hd as (
   select h.*, yr.item_key, yr.category_name
@@ -560,10 +595,12 @@ select jsonb_build_object(
       'perlu_konfirmasi', count(*) filter (where status = 'perlu_konfirmasi'),
       'selesai', count(*) filter (where status = 'selesai'),
       'dibuka_ulang', count(*) filter (where status = 'dibuka_ulang'),
+      'ditolak', count(*) filter (where status = 'ditolak'),
+      'digabung', (select count(*) from reports where extract(year from damaged_on) = p_year and status = 'digabung'),
       'reopened_reports', count(*) filter (where reopen_count > 0),
       'avg_resolve_days', round(avg(extract(epoch from (resolved_at - created_at)) / 86400.0)
                                 filter (where resolved_at is not null)::numeric, 1),
-      'previous_year_total', (select count(*) from reports where extract(year from damaged_on) = p_year - 1)
+      'previous_year_total', (select count(*) from reports where extract(year from damaged_on) = p_year - 1 and status <> 'digabung')
     ) from yr),
   'handling', (select jsonb_build_object(
       'servis', count(*) filter (where method = 'SERVIS'),
@@ -834,3 +871,101 @@ begin
     perform cron.schedule('fastrep-auto-selesai', '7 * * * *', 'select public.fr_auto_close_reports(7, ''jadwal'', null)');
   end if;
 end $$;
+
+-- =====================================================================
+-- Laporan ganda (status "digabung"), ikuti laporan, dan blokir pengguna. Aman dijalankan ulang.
+-- =====================================================================
+alter table reports drop constraint if exists reports_status_check;
+alter table reports add constraint reports_status_check
+  check (status in ('menunggu', 'diproses', 'perlu_konfirmasi', 'selesai', 'dibuka_ulang', 'ditolak', 'digabung'));
+
+-- (tabel report_merges & report_follows didefinisikan sebelum view v_reports)
+
+-- Blokir pengguna (laporan iseng/spam): is_active = false + alasan, tercatat siapa & kapan
+alter table app_users add column if not exists blocked_at     timestamptz;
+alter table app_users add column if not exists blocked_reason text check (blocked_reason is null or char_length(blocked_reason) <= 300);
+alter table app_users add column if not exists blocked_by     bigint references app_users(id) on delete set null;
+
+alter table report_merges  enable row level security;
+alter table report_follows enable row level security;
+
+
+-- Gabungkan laporan ganda ke laporan utama (ruangan yang sama). Suara dukungan ikut dipindahkan,
+-- laporan yang sudah digabung ke laporan ganda ini ikut pindah ke laporan utama (tidak berantai).
+create or replace function fr_merge_report(p_report_id bigint, p_into_id bigint, p_admin_id bigint, p_note text)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare v_src reports%rowtype; v_dst reports%rowtype; v_note text := nullif(btrim(coalesce(p_note, '')), '');
+begin
+  if p_report_id = p_into_id then raise exception 'Laporan tidak bisa digabung ke dirinya sendiri' using errcode = '22023'; end if;
+  perform 1 from reports where id in (p_report_id, p_into_id) order by id for update;
+  select * into v_src from reports where id = p_report_id;
+  select * into v_dst from reports where id = p_into_id;
+  if v_src.id is null or v_dst.id is null then raise exception 'Laporan tidak ditemukan' using errcode = 'P0002'; end if;
+  if v_src.status not in ('menunggu', 'diproses', 'dibuka_ulang') then
+    raise exception 'Hanya laporan yang masih aktif (menunggu, diproses, dilaporkan ulang) yang bisa digabungkan' using errcode = '22023';
+  end if;
+  if v_dst.status not in ('menunggu', 'diproses', 'dibuka_ulang', 'perlu_konfirmasi') then
+    raise exception 'Laporan utama harus masih aktif' using errcode = '22023';
+  end if;
+  if v_src.room_id <> v_dst.room_id then
+    raise exception 'Hanya laporan di ruangan yang sama yang bisa digabungkan' using errcode = '22023';
+  end if;
+
+  update report_merges set into_id = p_into_id where into_id = p_report_id;
+  insert into votes (report_id, user_id, option)
+    select p_into_id, v.user_id, v.option from votes v
+     where v.report_id = p_report_id and v.user_id <> v_dst.reporter_id
+  on conflict (report_id, user_id) do nothing;
+  insert into report_follows (report_id, user_id)
+    select p_into_id, f.user_id from report_follows f
+     where f.report_id = p_report_id and f.user_id <> v_dst.reporter_id
+  on conflict do nothing;
+
+  insert into report_merges (report_id, into_id, prev_status, merged_by, note)
+  values (p_report_id, p_into_id, v_src.status, p_admin_id, v_note);
+  update reports set status = 'digabung', updated_at = now() where id = p_report_id;
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (p_report_id, v_src.status, 'digabung',
+          format('Digabung ke %s karena melaporkan kerusakan yang sama', v_dst.code) || coalesce('. ' || v_note, ''), p_admin_id);
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (p_into_id, v_dst.status, v_dst.status, format('Laporan %s digabung ke laporan ini', v_src.code), p_admin_id);
+end $$;
+
+-- Batalkan penggabungan: status kembali seperti sebelum digabung
+create or replace function fr_unmerge_report(p_report_id bigint, p_admin_id bigint)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare v_m report_merges%rowtype; v_status text; v_src_code text; v_dst reports%rowtype;
+begin
+  select status, code into v_status, v_src_code from reports where id = p_report_id for update;
+  if v_status is null then raise exception 'Laporan tidak ditemukan' using errcode = 'P0002'; end if;
+  select * into v_m from report_merges where report_id = p_report_id;
+  if v_status <> 'digabung' or v_m.report_id is null then
+    raise exception 'Laporan ini tidak sedang digabung' using errcode = '22023';
+  end if;
+  select * into v_dst from reports where id = v_m.into_id;
+  delete from report_merges where report_id = p_report_id;
+  update reports set status = v_m.prev_status, updated_at = now() where id = p_report_id;
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (p_report_id, 'digabung', v_m.prev_status, format('Penggabungan dibatalkan: dipisahkan dari %s', v_dst.code), p_admin_id);
+  insert into status_history (report_id, from_status, to_status, note, actor_id)
+  values (v_m.into_id, v_dst.status, v_dst.status, format('Laporan %s dipisahkan dari laporan ini', v_src_code), p_admin_id);
+end $$;
+
+do $$
+declare r text;
+begin
+  foreach r in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = r) then
+      execute format('revoke all on report_merges, report_follows from %I', r);
+      execute format('revoke execute on function fr_merge_report(bigint, bigint, bigint, text) from %I', r);
+      execute format('revoke execute on function fr_unmerge_report(bigint, bigint) from %I', r);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant all on report_merges, report_follows to service_role;
+    grant execute on function fr_merge_report(bigint, bigint, bigint, text) to service_role;
+    grant execute on function fr_unmerge_report(bigint, bigint) to service_role;
+  end if;
+end $$;
+revoke execute on function fr_merge_report(bigint, bigint, bigint, text) from public;
+revoke execute on function fr_unmerge_report(bigint, bigint) from public;

@@ -3,7 +3,7 @@
 // Data terakhir disimpan di memori: kembali ke Beranda langsung tampil, lalu diperbarui diam-diam.
 import { api } from '../api.js';
 import {
-  bindEdit, bindPrefetch, bindVotes, renovationBanners, renovationDialog, reportCard,
+  bindEdit, bindPrefetch, bindVotes, downloadRenovationLetter, renovationBanners, renovationDialog, reportCard,
 } from '../components.js';
 import { openReportDrawer } from '../drawer.js';
 import {
@@ -260,6 +260,12 @@ export async function render(page, ctx, _params, alive) {
   ['status', 'building_id', 'category_id', 'sort'].forEach((k) => $(`[name=${k}]`, bar).addEventListener('change', onFilter));
 
   $('#renos', page).addEventListener('click', (e) => {
+    const letter = e.target.closest('[data-reno-letter]');
+    if (letter) {
+      const x = renoItems.find((r) => String(r.id) === letter.dataset.renoLetter);
+      downloadRenovationLetter(letter.dataset.renoLetter, letter, x?.title);
+      return;
+    }
     const b = e.target.closest('[data-reno]');
     if (!b) return;
     const x = renoItems.find((r) => String(r.id) === b.dataset.reno);

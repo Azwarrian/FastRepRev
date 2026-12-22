@@ -5,6 +5,8 @@ import * as auth from '../lib/routes/auth.js';
 import * as reports from '../lib/routes/reports.js';
 import * as inter from '../lib/routes/interactions.js';
 import * as admin from '../lib/routes/admin.js';
+import * as users from '../lib/routes/users.js';
+import * as exporter from '../lib/routes/exports.js';
 import { meta, publicSummary } from '../lib/routes/meta.js';
 
 const routes = [
@@ -40,9 +42,11 @@ const routes = [
   ['GET', '/meta', meta],
   ['GET', '/public/summary', publicSummary],
   ['GET', '/renovations', admin.activeRenovations],
+  ['GET', '/renovations/:id/letter', exporter.renovationLetter],
   ['POST', '/uploads', inter.signUploads],
 
   ['GET', '/reports', reports.listReports],
+  ['GET', '/reports-similar', reports.similarReports],
   ['POST', '/reports', reports.createReport],
   ['GET', '/reports/:code', reports.getReport],
   ['PATCH', '/reports/:code', reports.updateReport],
@@ -51,14 +55,24 @@ const routes = [
   ['DELETE', '/comments/:id', inter.deleteComment],
   ['PUT', '/reports/:code/vote', inter.setVote],
   ['POST', '/reports/:code/followup', inter.followup],
+  ['POST', '/reports/:code/support', reports.supportReport],
+  ['PUT', '/reports/:code/follow', reports.followReport],
+  ['DELETE', '/reports/:code/follow', reports.unfollowReport],
 
   ['PUT', '/reports/:code/handling', admin.saveHandling],
   ['POST', '/reports/:code/complete', admin.completeReport],
   ['POST', '/reports/:code/reject', admin.rejectReport],
   ['POST', '/reports/:code/unreject', admin.unrejectReport],
+  ['POST', '/reports/:code/merge', admin.mergeReport],
+  ['POST', '/reports/:code/unmerge', admin.unmergeReport],
+  ['GET', '/admin/users', users.listUsers],
+  ['GET', '/admin/users/:id', users.getUser],
+  ['POST', '/admin/users/:id/block', users.blockUser],
+  ['POST', '/admin/users/:id/unblock', users.unblockUser],
   ['GET', '/admin/automation', admin.automationOverview],
   ['POST', '/admin/automation/run', admin.runAutomation],
   ['GET', '/admin/stats', admin.stats],
+  ['GET', '/admin/stats/export', exporter.exportStats],
   ['GET', '/admin/renovations', admin.listRenovations],
   ['POST', '/admin/renovations', admin.createRenovation],
   ['PATCH', '/admin/renovations/:id', admin.updateRenovation],
@@ -96,6 +110,17 @@ export default async function handler(req, res) {
     const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])]));
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
     const result = await route.handler({ req, res, params, query, body });
+    if (result?.file) {
+      // Unduhan berkas (Excel/PDF). Nama berkas ASCII + versi UTF-8 (RFC 5987).
+      const { name, type, data } = result.file;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', type);
+      res.setHeader('Content-Length', String(data.length));
+      res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(data);
+      return;
+    }
     if (result && typeof result.status === 'number' && 'body' in result) send(res, result.status, result.body);
     else send(res, 200, result ?? { ok: true });
   } catch (err) {

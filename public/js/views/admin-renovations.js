@@ -1,6 +1,6 @@
 // Admin · Info renovasi: buat/ubah/aktifkan pengumuman yang tampil sebagai banner di Beranda.
 import { api } from '../api.js';
-import { renovationBanners } from '../components.js';
+import { downloadRenovationLetter, renovationBanners } from '../components.js';
 import {
   $, confirmDialog, emptyState, errorState, fmtDate, html, icon, mount, setBusy, showFieldError, toast, todayISO,
 } from '../ui.js';
@@ -77,7 +77,8 @@ export async function render(page, ctx, _p, alive) {
               ${x.level === 'penting' ? html`<span class="chip chip-acc" style="margin-top:4px">penting</span>` : ''}</td>
             <td class="mono nowrap" style="font-size:12px">${fmtDate(x.starts_on)}<br>– ${x.ends_on ? fmtDate(x.ends_on) : 'belum ditentukan'}${expired ? html`<br><span class="muted" style="font-family:var(--font)">sudah lewat</span>` : ''}</td>
             <td><label class="switch" title="${expired ? 'Periode sudah lewat, tidak tampil' : ''}"><input type="checkbox" data-toggle="${x.id}" ${x.is_active ? html`checked` : ''}><span class="track"></span><span class="sr-only">Tampilkan</span></label></td>
-            <td class="nowrap"><button class="btn btn-ghost btn-sm" data-edit="${x.id}" aria-label="Ubah">${icon('edit', 'i-sm')}</button>
+            <td class="nowrap"><button class="btn btn-ghost btn-sm" data-reno-letter="${x.id}" title="Unduh surat himbauan (PDF)" aria-label="Unduh surat himbauan ${x.title}">${icon('file', 'i-sm')} Surat</button>
+              <button class="btn btn-ghost btn-sm" data-edit="${x.id}" aria-label="Ubah">${icon('edit', 'i-sm')}</button>
               <button class="btn btn-ghost btn-sm btn-danger" data-del="${x.id}" aria-label="Hapus">${icon('trash', 'i-sm')}</button></td></tr>`;
         })}</tbody></table></div>` : emptyState('Belum ada info renovasi', 'Info yang Anda buat akan tampil di Beranda selama aktif.'));
     } catch (err) {
@@ -118,6 +119,8 @@ export async function render(page, ctx, _p, alive) {
   });
   page.addEventListener('click', async (e) => {
     if (e.target.closest('[data-action=cancel]')) { resetForm(); return; }
+    const lt = e.target.closest('[data-reno-letter]');
+    if (lt) { downloadRenovationLetter(lt.dataset.renoLetter, lt, items.find((r) => String(r.id) === lt.dataset.renoLetter)?.title); return; }
     const ed = e.target.closest('[data-edit]');
     if (ed) {
       const x = items.find((i) => String(i.id) === ed.dataset.edit);

@@ -20,7 +20,7 @@ public/                 Frontend statis (disajikan Vercel apa adanya)
   js/components.js      Baris laporan, grup voting, banner renovasi
   js/media-picker.js    Pemilih foto/video: validasi, pratinjau, progres unggah
   js/views/*.js         Halaman: auth, home, report-form, my-reports, detail, account,
-                        admin-queue, admin-stats, admin-renovations, admin-locations, admin-automation
+                        admin-queue, admin-stats, admin-renovations, admin-locations, admin-automation, admin-users
 api/index.js            Satu fungsi serverless yang menangani seluruh /api/*
 lib/                    Kode backend (tidak menjadi endpoint publik)
   supabase.js           Klien service-role + pemetaan error Postgres
@@ -91,6 +91,9 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | GET | `/api/reports?scope=feed\|mine\|queue&status=&q=&building_id=&category_id=&urgency=&sort=&page=` | Daftar laporan (tiap item memuat `media_count`, `video_count`, `thumb_url`). Halaman 1 Beranda juga mengembalikan `facets: {total, aktif, konfirmasi, selesai}`, yaitu jumlah per status untuk filter lain yang sama. `sort`: `terbaru`, `terlama`, `dukungan`, `diskusi`, `urgensi` | Login (`queue`: admin) |
 | POST | `/api/reports` | Buat laporan (`room_id`, `asset_id` atau `item_name`+`category_id`, `damaged_on`, `urgency`, `description`, `is_anonymous`, `media:[{path}]`) | Login |
 | GET | `/api/reports/:code` | Detail lengkap + izin tindakan (`can`), `item_history` (riwayat kerusakan barang yang sama), `auto_close` (tenggat konfirmasi) | Login |
+| GET | `/api/reports-similar?room_id=&asset_id=\|item_name=` | Laporan aktif untuk barang yang sama (`mine`, `others`), dipakai peringatan laporan ganda di formulir | Login |
+| POST | `/api/reports/:code/support` | Dukung laporan orang lain: suara "segera" + ikuti | Login |
+| PUT/DELETE | `/api/reports/:code/follow` | Ikuti / berhenti mengikuti (tab *Diikuti* di Laporan Saya, `scope=following`) | Login |
 | PATCH | `/api/reports/:code` | Koreksi data: lokasi/barang, kategori, deskripsi, urgensi, tanggal rusak, anonim (khusus pelapor). Pelapor saat `menunggu`, admin kapan saja; tercatat di riwayat status | Pelapor/Admin |
 | DELETE | `/api/reports/:code` | Hapus (pelapor saat `menunggu`, atau admin) | Pelapor/Admin |
 | POST | `/api/reports/:code/comments` | `{body}` | Login |
@@ -101,6 +104,13 @@ Semua endpoint (kecuali `health`, `auth/login`, dan `auth/register`) butuh heade
 | POST | `/api/reports/:code/complete` | `{note, media:[{path}]}`, minimal 1 bukti | Admin |
 | POST | `/api/reports/:code/reject` | `{reason}` tolak laporan (min. 5 karakter); alasan tampil ke pelapor, voting & penanganan ditutup | Admin |
 | POST | `/api/reports/:code/unreject` | Batalkan penolakan → status `menunggu` | Admin |
+| POST | `/api/reports/:code/merge` | `{into, note?}` gabungkan laporan ganda ke laporan utama (ruangan sama) → status `digabung` | Admin |
+| POST | `/api/reports/:code/unmerge` | Pisahkan lagi, status kembali seperti sebelum digabung | Admin |
+| GET | `/api/admin/users?filter=&q=` | Daftar pengguna + rekap laporan (total, aktif, ditolak) | Admin |
+| POST | `/api/admin/users/:id/block` | `{reason, reject_open?}` blokir akun (tidak bisa masuk, sesi berakhir) | Admin |
+| POST | `/api/admin/users/:id/unblock` | Buka blokir | Admin |
+| GET | `/api/admin/stats/export?year=` | Unduh statistik tahunan (.xlsx, 6 sheet) | Admin |
+| GET | `/api/renovations/:id/letter` | Unduh surat pemberitahuan & himbauan renovasi (PDF, mengikuti judul renovasi) | Login |
 | GET | `/api/admin/automation` | Aturan otomasi, laporan menunggu konfirmasi + tenggat, riwayat jalan, laporan yang ditutup otomatis | Admin |
 | POST | `/api/admin/automation/run` | Jalankan penutupan otomatis sekarang → `{closed, codes}` | Admin |
 | GET | `/api/admin/stats?year=2026` | Statistik per tahun | Admin |
@@ -153,6 +163,8 @@ Untuk mengulang dari nol: jalankan `supabase/reset.sql`, lalu ulangi langkah 2.
 | `public/js/drawer.js` | Drawer detail laporan (`<dialog>` modal di sisi kanan) |
 | `public/js/views/detail.js` | `renderReport()`: dipakai halaman `#/laporan/FR-xxxx` dan drawer (`compact`); tombol Edit, riwayat kerusakan barang, tenggat konfirmasi otomatis |
 | `public/js/edit-report.js` | Dialog Edit laporan (ikon pensil) dari kartu dan detail |
+| `public/js/views/admin-users.js` | Admin · Pengguna: rekam jejak pelapor, blokir / buka blokir |
+| `lib/routes/exports.js` | Ekspor statistik ke Excel (exceljs) dan surat himbauan renovasi ke PDF (pdf-lib) |
 | `public/js/views/admin-automation.js` | Admin · Otomasi: laporan *Perlu konfirmasi* otomatis Selesai setelah 7 hari tanpa respons pelapor |
 | `public/js/views/home.js` | Beranda: ringkasan (angka status = pintasan filter), toolbar filter, feed, muat lebih banyak. Data terakhir & posisi gulir disimpan di memori, jadi kembali ke Beranda tampil seketika lalu diperbarui diam-diam |
 | `public/js/views/account.js` | Profil saya: foto profil (dipotong persegi & diperkecil ke 320 px di browser sebelum diunggah), info akun, ganti password |
@@ -278,3 +290,10 @@ Status tampilan yang juga perlu dicek: daftar kosong (filter tanpa hasil), loadi
 - **Konfirmasi otomatis.** Fungsi database `fr_auto_close_reports(7)` mengubah laporan *Perlu konfirmasi* menjadi *Selesai* bila pelapor tidak mengonfirmasi / melaporkan ulang dalam 7 hari sejak admin menandai perbaikan selesai. Laporan tetap tersimpan; riwayat status mencatat "Otomatis selesai…" oleh *Sistem*. Dijadwalkan dengan `pg_cron` (job `fastrep-auto-selesai`, tiap jam menit ke-07) di project Supabase staging & production; di Postgres tanpa `pg_cron` jalankan manual dari menu **Otomasi**. Batas hari diatur oleh konstanta `AUTO_CLOSE_DAYS` di `lib/routes/reports.js` dan argumen job cron.
 - **Riwayat kerusakan per barang.** Kolom `v_reports.item_report_count` menghitung laporan (selain yang ditolak) untuk barang yang sama: aset master yang sama, atau nama barang yang sama (tanpa membedakan huruf besar/kecil) di ruangan yang sama. Kartu menampilkan chip *Rusak berulang N×* bila N ≥ 2; detail menampilkan daftar laporannya.
 - **Edit laporan.** Ikon pensil di kartu dan detail. Foto/video bukti tidak bisa diganti lewat edit.
+
+## Laporan ganda, blokir pengguna, dan ekspor dokumen
+
+- **Laporan ganda.** Saat memilih barang di formulir Lapor, aplikasi menampilkan laporan aktif untuk barang yang sama. Pelapor bisa **Dukung laporan ini** (suara "Mohon segera diperbaiki" + masuk tab *Diikuti*). Satu orang hanya boleh punya satu laporan aktif per barang. Admin bisa **Gabungkan** laporan ganda ke laporan utama di ruangan yang sama: statusnya menjadi *Digabung*, laporan itu tidak tampil di Beranda, foto & komentarnya tampil di laporan utama, suaranya dipindahkan, dan pelapornya tetap melihat status perbaikan laporan utama di Laporan Saya. Bisa dipisahkan lagi. Statistik menghitung laporan ganda sekali. Data: tabel `report_merges` dan `report_follows`, fungsi `fr_merge_report` / `fr_unmerge_report`.
+- **Blokir pengguna.** Menu admin **Pengguna** (dan panel Pelapor di detail laporan) menampilkan rekam jejak pelapor. Akun yang diblokir (`app_users.is_active = false` + `blocked_reason`) tidak bisa masuk dan sesinya langsung berakhir; alasan blokir ditampilkan saat ia mencoba masuk dengan password yang benar. Opsional sekaligus menolak laporannya yang masih menunggu.
+- **Ekspor Excel.** Tombol **Ekspor Excel** di Statistik mengunduh `Statistik-FastRep-<tahun>.xlsx` berisi Ringkasan, Per Bulan, Per Kategori, Per Gedung, Per Barang, dan Daftar Laporan.
+- **Surat himbauan renovasi (PDF).** Tombol **Surat PDF** di banner renovasi Beranda, dialog detail renovasi, dan daftar Info Renovasi admin. Judul surat, perihal, lokasi, periode, keterangan, dan butir himbauan mengikuti data renovasinya (mis. judul "Renovasi Lift" menghasilkan butir khusus lift). Nomor surat otomatis berformat `REN-<id>/Sarpras-FST/<bulan romawi>/<tahun>`; kolom tanda tangan dibiarkan kosong untuk ditandatangani.

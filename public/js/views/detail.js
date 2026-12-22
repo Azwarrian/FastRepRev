@@ -119,6 +119,7 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
     <div class="dhead">
       <div class="top">${statusBadge(r.status)}${urgencyTag(r.urgency, { long: true })}<span class="rcode num">${r.code}</span>
         ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dilaporkan ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+        ${r.merged_reporters ? html`<a class="chip chip-merge" href="#merged" data-jump="merged">${icon('users', 'i-sm')}<span>Juga dilaporkan <span class="num">${r.merged_reporters}</span> orang</span></a>` : ''}
         ${r.item_report_count >= 2 ? html`<a class="chip chip-recur" href="#item-history" data-jump="item-history">${icon('layers', 'i-sm')}<span>Rusak berulang <span class="num">${r.item_report_count}×</span></span></a>` : ''}
         <span style="margin-left:auto;display:flex;gap:6px">
           ${can.edit ? html`<button class="btn btn-sm btn-ghost" data-action="edit" title="Edit data laporan">${icon('edit', 'i-sm')} Edit</button>` : ''}
@@ -160,11 +161,12 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
     <div class="panel-body">
       ${comments.length ? html`<ul class="comments">${comments.map((c) => html`<li class="comment">
         ${avatar(c.by, c.avatar_url, { size: 32, anon: c.is_reporter && r.is_anonymous && !isAdmin && !c.by.startsWith('Anda'), cls: c.is_admin ? 'adm' : '' })}
-        <div><div class="who-line"><b>${c.by}</b><time class="num" datetime="${c.created_at}" title="${fmtDateTime(c.created_at)}">${relTime(c.created_at)}</time>
+        <div><div class="who-line"><b>${c.by}</b>${c.from_code ? html`<span class="from-tag" title="Komentar dari laporan ${c.from_code} yang digabung">dari ${c.from_code}</span>` : ''}<time class="num" datetime="${c.created_at}" title="${fmtDateTime(c.created_at)}">${relTime(c.created_at)}</time>
           ${c.can_delete ? html`<button class="del" data-del-comment="${c.id}">Hapus</button>` : ''}</div>
           <div class="body">${c.body}</div></div></li>`)}</ul>`
         : html`<p class="muted">Belum ada komentar. Tambahkan info yang membantu, misalnya sejak kapan rusak atau dampaknya.</p>`}
-      <form class="comment-form" data-form="comment" novalidate>
+      ${!can.comment ? html`<p class="hint">Komentar baru ditulis di laporan utama ${data.merged_into ? html`<a href="#/laporan/${data.merged_into.code}" class="num">${data.merged_into.code}</a>` : ''}.</p>` : ''}
+      <form class="comment-form" data-form="comment" novalidate ${can.comment ? '' : html`hidden`}>
         <label class="sr-only" for="c-body">Tulis komentar</label>
         <textarea class="textarea" id="c-body" name="body" maxlength="500" rows="3" placeholder="Tulis komentar…" style="min-height:72px"></textarea>
         <div class="row"><span class="error-text" data-error-for="body"></span><button class="btn btn-pri btn-sm" type="submit">${icon('message', 'i-sm')} Kirim komentar</button></div>
@@ -185,33 +187,42 @@ function draw(pageEl, ctx, data, reload, opts = {}) {
       })}
       <p class="vote-note">${can.vote ? 'Satu suara per pengguna. Pilih opsi lain untuk mengganti, klik pilihan Anda untuk membatalkan.'
         : r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri.'
-          : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
+          : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin.'
+            : r.status === 'digabung' ? 'Laporan ini sudah digabung. Suara dipindahkan ke laporan utama.' : 'Voting ditutup karena laporan sudah selesai.'}</p>
+      ${can.follow ? html`<div class="follow-row">
+        ${data.is_following
+          ? html`<span>${icon('bookmark', 'i-sm')} Anda mengikuti laporan ini</span><button class="btn btn-ghost btn-sm" data-action="unfollow">Berhenti mengikuti</button>`
+          : html`<span class="muted">Pantau perkembangannya dari tab Diikuti di Laporan Saya.</span><button class="btn btn-sm" data-action="follow">${icon('bookmark', 'i-sm')} Ikuti</button>`}
+      </div>` : ''}
     </div>
   </section>`;
 
   const historySec = html`<section class="panel">
     <div class="panel-head"><h2>Riwayat status</h2></div>
     <div class="panel-body"><ul class="timeline">${[...history].reverse().map((h) => html`<li>
-      <span class="dot ${h.kind === 'koreksi' ? 'dot-edit' : `st-${h.to_status}`}"></span>
-      <div><div class="t">${h.kind === 'koreksi' ? html`${icon('edit', 'i-sm')} Data dikoreksi` : STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.kind === 'koreksi' ? h.note.replace(/^Data laporan dikoreksi( oleh admin)?: /, 'Diubah: ') : h.note}</div>` : ''}
+      <span class="dot ${h.kind === 'koreksi' ? 'dot-edit' : h.kind === 'gabung' ? 'dot-merge' : `st-${h.to_status}`}"></span>
+      <div><div class="t">${h.kind === 'koreksi' ? html`${icon('edit', 'i-sm')} Data dikoreksi`
+        : h.kind === 'gabung' ? html`${icon('merge', 'i-sm')} ${h.to_status === 'digabung' ? 'Digabung' : h.from_status === 'digabung' ? 'Dipisahkan' : 'Laporan serupa'}`
+          : STATUS[h.to_status] || h.to_status}</div>${h.note ? html`<div class="n">${h.kind === 'koreksi' ? h.note.replace(/^Data laporan dikoreksi( oleh admin)?: /, 'Diubah: ') : h.note}</div>` : ''}
         <div class="m">${h.by} · <span class="num">${fmtDateTime(h.created_at)}</span></div></div></li>`)}</ul></div>
   </section>`;
 
-  const admin = html`${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}${rejectPanel(can)}`;
-  const top = html`${rejectedBlock(data)}${followupBlock(r, can, data.auto_close)}`;
+  const admin = html`${isAdmin && (can.handle || can.complete) ? adminPanel(r, latest, can) : ''}${mergePanel(data)}${rejectPanel(can)}${reporterPanel(data, r)}`;
+  const top = html`${mergedIntoBlock(data)}${rejectedBlock(data)}${followupBlock(r, can, data.auto_close)}`;
+  const mergedSec = mergedSection(data);
   const itemSec = itemHistorySection(r, data.item_history || []);
   const media2 = mediaSection(media, handlings);
 
   if (opts.compact) {
     // Drawer: satu kolom, aksi yang menunggu pengguna/admin di atas, diskusi di bawah
     mount(page, html`<div class="detail compact">
-      ${head}${top}${media2}${admin}${handlingSec}${voteSec}${itemSec}${historySec}${followupsSec}${commentsSec}
+      ${head}${top}${media2}${mergedSec}${admin}${handlingSec}${voteSec}${itemSec}${historySec}${followupsSec}${commentsSec}
     </div>`);
   } else {
     mount(page, html`
       <div class="crumbs"><a href="#/beranda">Beranda</a><span>›</span><span class="mono">${r.code}</span></div>
       <div class="detail">
-        <div class="stack">${head}${top}${media2}${handlingSec}${followupsSec}${commentsSec}</div>
+        <div class="stack">${head}${top}${media2}${mergedSec}${handlingSec}${followupsSec}${commentsSec}</div>
         <aside class="stack">${admin}${voteSec}${itemSec}${historySec}</aside>
       </div>`);
   }
@@ -248,12 +259,97 @@ function itemHistorySection(r, items) {
 }
 
 const REJECT_REASONS = [
-  'Laporan ganda — sudah dilaporkan sebelumnya',
+  'Laporan tidak valid / iseng',
   'Bukan kerusakan / fasilitas berfungsi normal',
   'Di luar wewenang sarpras FST',
   'Informasi tidak cukup untuk ditindaklanjuti',
   'Termasuk pekerjaan renovasi yang sedang berjalan',
 ];
+
+// Laporan ini digabung ke laporan utama: tampilkan tautan + status perbaikan laporan utama
+function mergedIntoBlock(data) {
+  const m = data.merged_into;
+  if (!m) return '';
+  return html`<section class="callout callout-merge" id="followup">
+    <h3>${icon('merge', 'i-sm')} Laporan ini digabung ke ${m.code}</h3>
+    <p>Kerusakan yang sama sudah dilaporkan di <b class="num">${m.code}</b>, jadi penanganannya dipantau di sana.
+      Foto dan komentar laporan ini tetap terlihat di laporan utama.${m.note ? html` Catatan admin: ${m.note}` : ''}</p>
+    <p class="merge-status">Status perbaikan sekarang: ${statusBadge(m.status)}</p>
+    <div class="actions">
+      <a class="btn btn-pri btn-sm" href="#/laporan/${m.code}">${icon('chevronRight', 'i-sm')} Lihat laporan utama ${m.code}</a>
+      ${data.can.unmerge ? html`<button class="btn btn-sm" data-action="unmerge">${icon('split', 'i-sm')} Pisahkan lagi</button>` : ''}
+    </div>
+  </section>`;
+}
+
+// Laporan ganda yang sudah digabung ke laporan ini (pelapor pendukung + foto mereka)
+function mergedSection(data) {
+  const list = data.merged_reports || [];
+  if (!list.length) return '';
+  const photos = data.media.pendukung || [];
+  return html`<section class="panel" id="merged">
+    <div class="panel-head"><h2>Laporan serupa yang digabung</h2><span class="sub"><span class="num">${list.length}</span> laporan</span></div>
+    <div class="panel-body">
+      <p class="hint" style="margin-bottom:10px">Orang lain melaporkan kerusakan yang sama. Laporan mereka digabung ke sini supaya ditangani sekali.</p>
+      <ul class="merged-list">${list.map((m) => html`<li>
+        <a href="#/laporan/${m.code}" class="num rcode">${m.code}</a><span>${m.reporter}</span>
+        <time class="num muted" datetime="${m.created_at}" title="${fmtDateTime(m.created_at)}">${relTime(m.created_at)}</time></li>`)}</ul>
+      ${photos.length ? html`<div class="label" style="margin:12px 0 6px">Foto & video dari laporan yang digabung</div>${gallery(photos, 'bukti laporan serupa')}` : ''}
+    </div>
+  </section>`;
+}
+
+// Admin: gabungkan laporan ganda ke laporan utama di ruangan yang sama
+function mergePanel(data) {
+  if (!data.can.merge) return '';
+  const cands = data.merge_candidates || [];
+  return html`<section class="panel" id="merge-panel">
+    <div class="panel-head"><h2>${icon('merge', 'i-sm')} Laporan ganda?</h2></div>
+    <div class="panel-body">
+      ${cands.length ? html`<p class="hint" style="margin-bottom:10px">Gabungkan bila laporan ini sama dengan laporan lain di ruangan yang sama. Pelapor tetap bisa memantau perbaikannya, dan suara dukungannya ikut dipindahkan.</p>
+      <form data-form="merge" class="form-stack" novalidate>
+        <div class="field"><label for="mg-into">Gabungkan ke laporan utama</label>
+          <select class="select" id="mg-into" name="into">
+            ${cands.map((c, i) => html`<option value="${c.code}" ${i === 0 ? html`selected` : ''}>${c.code} · ${c.item_name}${c.same_item ? ' (barang sama)' : ''} · ${STATUS[c.status]} · ${c.reporter}</option>`)}
+          </select></div>
+        <div class="field"><label for="mg-note">Catatan <span class="opt">(opsional)</span></label>
+          <input class="input" id="mg-note" name="note" maxlength="300" placeholder="mis. Sama-sama AC tidak dingin sejak Senin"></div>
+        <div class="error-text" data-error-for="_form"></div>
+        <div><button class="btn btn-sm btn-pri" type="submit">${icon('merge', 'i-sm')} Gabungkan laporan</button></div>
+      </form>` : html`<p class="hint">Tidak ada laporan aktif lain di ruangan ini yang bisa dijadikan laporan utama.</p>`}
+    </div>
+  </section>`;
+}
+
+// Admin: rekam jejak pelapor + blokir akun (laporan iseng/spam)
+const BLOCK_REASONS = ['Laporan iseng / palsu berulang', 'Konten tidak pantas di laporan atau komentar', 'Menyalahgunakan fitur laporan'];
+function reporterPanel(data, r) {
+  const u = data.reporter_info;
+  if (!u || r.is_mine || u.role === 'admin') return '';
+  return html`<section class="panel" id="reporter-panel">
+    <div class="panel-head"><h2>${icon('user', 'i-sm')} Pelapor</h2>${u.blocked ? html`<span class="badge st-ditolak">Diblokir</span>` : ''}</div>
+    <div class="panel-body">
+      <p class="rep-line"><b>${u.full_name}</b> <span class="muted">@${u.username}</span></p>
+      <p class="rep-stats"><span><span class="num">${u.total}</span> laporan</span>
+        <span class="${u.ditolak >= 2 ? 'warn' : ''}"><span class="num">${u.ditolak}</span> ditolak</span></p>
+      ${u.blocked ? html`<p class="hint">Diblokir: ${u.blocked_reason}. Buka blokir dari menu Pengguna.</p>` : ''}
+      ${data.can.block_reporter ? html`
+        <button type="button" class="btn btn-sm btn-ghost btn-danger" data-action="show-block">${icon('ban', 'i-sm')} Blokir pelapor…</button>
+        <form data-form="block" hidden novalidate class="form-stack" style="margin-top:6px">
+          <div class="reason-picks" role="group" aria-label="Alasan cepat">
+            ${BLOCK_REASONS.map((x) => html`<button type="button" class="chip chip-pick" data-block-reason="${x}">${x}</button>`)}
+          </div>
+          <div class="field"><label for="bl-reason">Alasan blokir</label>
+            <textarea class="textarea" id="bl-reason" name="reason" maxlength="300" style="min-height:64px" placeholder="Alasan ini ditampilkan saat ia mencoba masuk."></textarea>
+            <span class="error-text" data-error-for="reason"></span></div>
+          <label class="check"><input type="checkbox" name="reject_open" checked> Tolak juga laporannya yang masih menunggu</label>
+          <div class="error-text" data-error-for="_form"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-acc btn-sm" type="submit">${icon('ban', 'i-sm')} Blokir akun</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-action="hide-block">Batal</button></div>
+        </form>` : ''}
+    </div>
+  </section>`;
+}
 
 // Kotak alasan penolakan (dilihat semua pengguna) + tombol batalkan untuk admin
 function rejectedBlock(data) {
@@ -273,7 +369,7 @@ function rejectPanel(can) {
   return html`<section class="panel" id="reject-panel">
     <div class="panel-head"><h2>${icon('ban', 'i-sm')} Tolak laporan</h2></div>
     <div class="panel-body">
-      <p class="hint" style="margin-bottom:10px">Untuk laporan ganda, bukan kerusakan, atau di luar wewenang. Alasan ditampilkan ke pelapor.</p>
+      <p class="hint" style="margin-bottom:10px">Untuk laporan yang bukan kerusakan, iseng, atau di luar wewenang. Laporan ganda sebaiknya <b>digabung</b>, bukan ditolak. Alasan ditampilkan ke pelapor.</p>
       <button type="button" class="btn btn-sm btn-ghost btn-danger" data-action="show-reject">${icon('ban', 'i-sm')} Tolak laporan…</button>
       <form data-form="reject" hidden novalidate class="form-stack" style="margin-top:4px">
         <div class="reason-picks" role="group" aria-label="Alasan cepat">
@@ -439,6 +535,37 @@ function bind(page, ctx, data, reload, opts = {}) {
       ta.value = pick.dataset.reason;
       ta.focus();
     }
+    if (action === 'follow' || action === 'unfollow') {
+      try {
+        await api(`/reports/${r.code}/follow`, { method: action === 'follow' ? 'PUT' : 'DELETE' });
+        toast(action === 'follow' ? 'Laporan diikuti. Lihat di tab Diikuti pada Laporan Saya.' : 'Berhenti mengikuti laporan ini');
+        reload();
+      } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
+    if (action === 'unmerge') {
+      const ok = await confirmDialog({ title: `Pisahkan ${r.code}?`, text: `Laporan kembali berdiri sendiri dengan status seperti sebelum digabung ke ${data.merged_into?.code}.`, ok: 'Pisahkan' });
+      if (!ok) return;
+      try {
+        await api(`/reports/${r.code}/unmerge`, { method: 'POST' });
+        toast('Laporan dipisahkan dari laporan utama');
+        ctx.refreshBadges();
+        reload();
+      } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
+    if (action === 'show-block' || action === 'hide-block') {
+      const f = $('[data-form=block]', page);
+      f.hidden = action === 'hide-block';
+      $('[data-action=show-block]', page).hidden = !f.hidden;
+      if (!f.hidden) $('textarea', f).focus();
+    }
+    const bpick = e.target.closest('[data-block-reason]');
+    if (bpick) {
+      const ta = $('[data-form=block] textarea', page);
+      ta.value = bpick.dataset.blockReason;
+      ta.focus();
+    }
     if (action === 'unreject') {
       const ok = await confirmDialog({ title: `Batalkan penolakan ${r.code}?`, text: 'Laporan kembali ke antrian dengan status Menunggu dan voting dibuka lagi.', ok: 'Batalkan penolakan' });
       if (!ok) return;
@@ -512,6 +639,50 @@ function bind(page, ctx, data, reload, opts = {}) {
       if (err.details?.field === 'media') pickers.laporan_ulang.setError(err.message);
       else if (!showFieldError(form, err)) toast(err.message, { error: true });
     }
+  });
+
+  // Admin: gabungkan laporan ganda
+  $('[data-form=merge]', page)?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const into = form.into.value;
+    const ok = await confirmDialog({
+      title: `Gabungkan ${r.code} ke ${into}?`,
+      text: `${r.code} berstatus Digabung dan tidak tampil lagi di Beranda. Pelapornya tetap bisa memantau perbaikan lewat ${into}. Bisa dipisahkan lagi kapan saja.`,
+      ok: 'Gabungkan',
+    });
+    if (!ok) return;
+    const btn = $('button[type=submit]', form);
+    setBusy(btn, true, 'Menggabungkan…');
+    try {
+      await api(`/reports/${r.code}/merge`, { method: 'POST', body: { into, note: form.note.value } });
+      toast(`${r.code} digabung ke ${into}`);
+      ctx.refreshBadges();
+      reload();
+    } catch (err) { setBusy(btn, false); $('[data-error-for=_form]', form).textContent = err.message; }
+  });
+
+  // Admin: blokir pelapor
+  $('[data-form=block]', page)?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const reason = form.reason.value.trim();
+    if (reason.length < 5) { showFieldError(form, { message: 'Tulis alasan blokir (min. 5 karakter)', details: { field: 'reason' } }); return; }
+    const u = data.reporter_info;
+    const ok = await confirmDialog({
+      title: `Blokir ${u.full_name}?`,
+      text: `Akun @${u.username} tidak bisa masuk lagi dan sesinya langsung berakhir. Admin bisa membuka blokir dari menu Pengguna.`,
+      ok: 'Blokir akun', danger: true,
+    });
+    if (!ok) return;
+    const btn = $('button[type=submit]', form);
+    setBusy(btn, true, 'Memblokir…');
+    try {
+      const res = await api(`/admin/users/${u.id}/block`, { method: 'POST', body: { reason, reject_open: form.reject_open.checked } });
+      toast(`${u.full_name} diblokir${res.rejected.length ? `, ${res.rejected.length} laporan ditolak` : ''}`);
+      ctx.refreshBadges();
+      reload();
+    } catch (err) { setBusy(btn, false); if (!showFieldError(form, err)) $('[data-error-for=_form]', form).textContent = err.message; }
   });
 
   // Admin: tolak laporan

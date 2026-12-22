@@ -1,6 +1,6 @@
 // Komponen bersama: kartu laporan, grup voting, banner + dialog renovasi.
 // Semua data dari Supabase dirender lewat html`` (escape otomatis) — tidak ada innerHTML mentah.
-import { api, prefetch } from './api.js';
+import { api, download, prefetch } from './api.js';
 import { openEditDialog } from './edit-report.js';
 import {
   VOTES, avatar, fmtDate, handlingSummary, html, icon, locationPath, mount, stamp, statusBadge, toast, toHTML, todayISO, urgencyTag,
@@ -9,10 +9,11 @@ import {
 // ---------- Voting: tombol pill tersegmentasi ----------
 export function voteGroup(r) {
   const v = r.votes || {};
-  const disabled = r.is_mine || r.status === 'selesai' || r.status === 'ditolak';
+  const disabled = r.is_mine || ['selesai', 'ditolak', 'digabung'].includes(r.status);
   const reason = r.is_mine ? 'Anda tidak bisa memberi suara pada laporan sendiri'
     : r.status === 'selesai' ? 'Voting ditutup karena laporan sudah selesai'
-      : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin' : '';
+      : r.status === 'ditolak' ? 'Voting ditutup karena laporan ditolak admin'
+        : r.status === 'digabung' ? `Beri suara di laporan utama ${r.merged_into_code}` : '';
   return html`<div class="vote" role="group" aria-label="Voting prioritas ${r.code}" data-vote-group="${r.code}" ${reason ? html`title="${reason}"` : ''}>
     ${VOTES.map((o) => {
       const n = v[o.value] || 0;
@@ -60,9 +61,13 @@ export function reportCard(r, { extra = '' } = {}) {
         <div class="rcard-tags">
           <span class="rcode num">${r.code}</span>${urgencyTag(r.urgency)}
           ${r.reopen_count ? html`<span class="chip chip-acc">${icon('repeat', 'i-sm')}<span>Dibuka ulang <span class="num">${r.reopen_count}×</span></span></span>` : ''}
+          ${r.merged_reporters ? html`<span class="chip chip-merge" title="${r.merged_count} laporan serupa digabung ke laporan ini">${icon('users', 'i-sm')}<span>Juga dilaporkan <span class="num">${r.merged_reporters}</span> orang</span></span>` : ''}
           ${r.item_report_count >= 2 ? html`<span class="chip chip-recur" title="Barang yang sama sudah ${r.item_report_count} kali dilaporkan rusak">${icon('layers', 'i-sm')}<span>Rusak berulang <span class="num">${r.item_report_count}×</span></span></span>` : ''}
         </div>
         <h3 class="rcard-title"><a href="#/laporan/${r.code}" data-open="${r.code}">${r.item_name}</a></h3>
+        ${r.status === 'digabung' && r.merged_into_code ? html`<p class="merged-note">${icon('merge', 'i-sm')}<span>Digabung ke
+          <a href="#/laporan/${r.merged_into_code}" data-open="${r.merged_into_code}" class="num">${r.merged_into_code}</a> karena kerusakannya sama.
+          Status perbaikan: ${statusBadge(r.merged_into_status)}</span></p>` : ''}
         <dl class="rtiles">
           <div class="rtile rtile-loc"><dt>Lokasi</dt><dd>${locationPath(r.location)}</dd></div>
           <div class="rtile"><dt>Kategori</dt><dd>${r.category_name}</dd></div>
@@ -169,7 +174,10 @@ export function renovationBanners(items) {
         ${x.body ? html`<p class="reno-desc">${x.body}</p>` : ''}
       </div>
       <div class="reno-when"><span class="num">${renoRange(x)}</span><small>${ph.note}</small></div>
-      ${x.id ? html`<button type="button" class="btn btn-sm" data-reno="${x.id}">Detail renovasi</button>` : ''}
+      ${x.id ? html`<span class="reno-btns">
+        <button type="button" class="btn btn-sm" data-reno="${x.id}">Detail renovasi</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-reno-letter="${x.id}" title="Unduh surat himbauan ${x.title} (PDF)">${icon('file', 'i-sm')} Surat PDF</button>
+      </span>` : ''}
     </article>`;
   })}</section>`;
 }
@@ -193,9 +201,12 @@ export function renovationDialog(x, { onFilterBuilding } = {}) {
     </div>
     <div class="mfoot">
       <button class="btn" value="close">Tutup</button>
+      ${x.id ? html`<button class="btn" type="button" data-reno-letter="${x.id}">${icon('file', 'i-sm')} Unduh surat himbauan (PDF)</button>` : ''}
       ${x.building_id && onFilterBuilding ? html`<button class="btn btn-pri" value="filter">${icon('search', 'i-sm')} Lihat laporan di ${x.buildings?.name || 'gedung ini'}</button>` : ''}
     </div>`);
   d.addEventListener('click', (e) => {
+    const letter = e.target.closest('[data-reno-letter]');
+    if (letter) { downloadRenovationLetter(letter.dataset.renoLetter, letter, x.title); return; }
     const v = e.target.closest('button')?.value;
     if (v) d.close(v);
     else if (e.target === d) d.close('close');
@@ -206,4 +217,17 @@ export function renovationDialog(x, { onFilterBuilding } = {}) {
   });
   document.body.appendChild(d);
   d.showModal();
+}
+
+// Surat himbauan renovasi (PDF, judul & isi mengikuti data renovasi)
+export async function downloadRenovationLetter(id, btn, title = '') {
+  if (btn) btn.disabled = true;
+  try {
+    const name = await download(`/renovations/${id}/letter`, 'Surat-Himbauan-Renovasi.pdf');
+    toast(`Surat himbauan${title ? ` ${title}` : ''} diunduh (${name})`);
+  } catch (err) {
+    toast(err.message, { error: true });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }

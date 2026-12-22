@@ -62,6 +62,12 @@ const P = {
   shield: '<path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 15.3c1.7.6 2.7 2.2 3 4.7"/>',
+  merge: '<path d="M6 4v5a5 5 0 0 0 5 5h7"/><path d="m15 11 3 3-3 3"/><path d="M6 20v-4"/>',
+  split: '<path d="M6 4v16"/><path d="M6 12h6a6 6 0 0 0 6-6V4"/><path d="m15 7 3-3 3 3"/>',
+  file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+  bookmark: '<path d="M7 4h10v17l-5-3.5L7 21z"/>',
+  sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 };
 export const icon = (name, cls = '') => raw(`<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`);
@@ -121,6 +127,7 @@ export const STATUS = {
   selesai: 'Selesai',
   dibuka_ulang: 'Dilaporkan ulang',
   ditolak: 'Ditolak',
+  digabung: 'Digabung',
 };
 export const URGENCY = { rendah: 'Rendah', sedang: 'Sedang', tinggi: 'Tinggi' };
 export const DURATION = { '1-2_hari': '1–2 hari', '3-7_hari': '3–7 hari', '1-2_minggu': '1–2 minggu', '2-4_minggu': '2–4 minggu', custom: 'Khusus' };

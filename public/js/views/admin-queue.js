@@ -15,7 +15,7 @@ export async function render(page, ctx, _p, alive) {
       <a class="btn" href="#/admin/statistik">${icon('chart', 'i-sm')} Statistik</a>
     </div>
     <div class="status-tabs" role="tablist">
-      ${[['aktif', 'Perlu ditangani'], ['menunggu', 'Belum ditangani'], ['diproses', 'Diproses'], ['dibuka_ulang', 'Dilaporkan ulang'], ['konfirmasi', 'Menunggu konfirmasi'], ['selesai', 'Selesai'], ['ditolak', 'Ditolak'], ['', 'Semua']]
+      ${[['aktif', 'Perlu ditangani'], ['menunggu', 'Belum ditangani'], ['diproses', 'Diproses'], ['dibuka_ulang', 'Dilaporkan ulang'], ['konfirmasi', 'Menunggu konfirmasi'], ['selesai', 'Selesai'], ['ditolak', 'Ditolak'], ['digabung', 'Digabung'], ['', 'Semua']]
         .map(([v, l]) => html`<button role="tab" data-tab="${v}" aria-selected="${String(state.status === v)}">${l}</button>`)}
     </div>
     <div class="toolbar">
