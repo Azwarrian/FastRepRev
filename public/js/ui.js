@@ -16,8 +16,9 @@ export function html(strings, ...values) {
   strings.forEach((s, i) => { out += s + (i < values.length ? val(values[i]) : ''); });
   return raw(out);
 }
-export function mount(el, tpl) { el.innerHTML = tpl[RAW]; return el; }
-export const toHTML = (tpl) => tpl[RAW];
+// '' / null / false aman dipasang (tidak lagi tampil sebagai teks "undefined")
+export function mount(el, tpl) { el.innerHTML = val(tpl); return el; }
+export const toHTML = (tpl) => val(tpl);
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

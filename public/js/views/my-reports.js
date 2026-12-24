@@ -16,6 +16,7 @@ export async function render(page, ctx, _params, alive) {
       <a class="btn btn-pri" href="#/lapor">${icon('plus', 'i-sm')} Laporan baru</a>
     </div>
     <div class="status-tabs" role="tablist" id="tabs"></div>
+    <p class="tab-caption" id="caption" aria-live="polite"></p>
     <div id="callout"></div>
     <div id="list" class="feed">${loadingCards(3)}</div>`);
 
@@ -44,6 +45,10 @@ export async function render(page, ctx, _params, alive) {
       .map((s) => [s, STATUS[s], counts[s]]), [FOLLOW, 'Diikuti', counts.diikuti]];
     mount($('#tabs', page), html`${tabs.map(([v, label, n]) => html`<button role="tab" data-tab="${v}" aria-selected="${String(tab === v)}">${label}
       <span class="n ${v === 'perlu_konfirmasi' && n ? 'alert' : ''}">${n ?? 0}</span></button>`)}`);
+
+    // Keterangan kategori yang sedang dipilih, mis. "Semua · 5 laporan"
+    const current = tabs.find(([v]) => v === tab) || tabs[0];
+    mount($('#caption', page), html`<strong>${current[1]}</strong><span>${current[2] ?? 0} laporan</span>`);
 
     const pending = counts.perlu_konfirmasi || 0;
     mount($('#callout', page), pending && tab !== 'perlu_konfirmasi' ? html`<div class="callout" style="margin-bottom:14px">
